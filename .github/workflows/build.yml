@@ -29,12 +29,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: 安装 Android NDK
-        id: ndk
-        uses: nttld/setup-ndk@v1
+      - name: 安装 Android SDK + NDK
+        uses: android-actions/setup-android@v3
         with:
-          ndk-version: ${{ env.NDK_VERSION }}
-          add-to-path: true
+          packages: 'ndk;${{ env.NDK_VERSION }}'
+
+      - name: 定位 NDK 路径
+        run: |
+          NDK_PATH="$(ls -d "$ANDROID_SDK_ROOT"/ndk/* | head -n1)"
+          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "NDK: $NDK_PATH"
 
       - name: 安装 Conan + 构建工具
         run: |
@@ -45,8 +49,6 @@ jobs:
           sudo apt-get install -y ninja-build
 
       - name: 从源码构建 native → components-bundle
-        env:
-          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: |
           chmod +x build/build-native.sh
           ./build/build-native.sh
@@ -91,10 +93,6 @@ jobs:
           echo "KOTLINC_HOME=$GITHUB_WORKSPACE/build/kotlinc" >> "$GITHUB_ENV"
 
       - name: 打包 APK
-        env:
-          ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
-          ANDROID_BUILD_TOOLS: ${{ env.BUILD_TOOLS }}
-          ANDROID_PLATFORM: ${{ env.PLATFORM }}
         run: |
           chmod +x build/build-apk.sh
           ./build/build-apk.sh
