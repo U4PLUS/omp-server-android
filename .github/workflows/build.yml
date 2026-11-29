@@ -1,0 +1,136 @@
+name: build
+
+# push / PR 时：从源码全量构建 native + 打包 APK，结果发布到一个持续更新的 Pre-Release
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # 创建/更新 Pre-Release 需要写权限
+
+env:
+  NDK_VERSION: 27.2.12479018
+  BUILD_TOOLS: 34.0.0
+  PLATFORM: android-34
+
+jobs:
+  native:
+    name: 从源码构建 native (arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 JDK 17 (conan/cmake 需要)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 安装 Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          add-to-path: true
+
+      - name: 安装 Conan + 构建工具
+        run: |
+          pip install --upgrade pip
+          pip install "conan==2.*" ninja
+          conan profile detect
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
+      - name: 从源码构建 native → components-bundle
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          chmod +x build/build-native.sh
+          ./build/build-native.sh
+
+      - name: 上传 components-bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: components-bundle
+          path: components-bundle/
+          retention-days: 7
+
+  apk:
+    name: 打包 APK + 发布 Pre-Release
+    runs-on: ubuntu-latest
+    needs: native
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 下载 components-bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: components-bundle
+          path: components-bundle/
+
+      - name: 安装 Android SDK (build-tools + platform)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;${{ env.BUILD_TOOLS }} platforms;${{ env.PLATFORM }}'
+
+      - name: 安装 kotlinc
+        run: |
+          KOTLINC_VER=2.0.20
+          curl -fsSL "https://github.com/JetBrains/kotlin/releases/download/v${KOTLINC_VER}/kotlin-compiler-${KOTLINC_VER}.zip" \
+            -o kotlinc.zip
+          unzip -q kotlinc.zip -d build/
+          echo "KOTLINC_HOME=$GITHUB_WORKSPACE/build/kotlinc" >> "$GITHUB_ENV"
+
+      - name: 打包 APK
+        env:
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
+          ANDROID_BUILD_TOOLS: ${{ env.BUILD_TOOLS }}
+          ANDROID_PLATFORM: ${{ env.PLATFORM }}
+        run: |
+          chmod +x build/build-apk.sh
+          ./build/build-apk.sh
+
+      - name: 打包 components-bundle.zip (供下次混合构建复用)
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          zip -qr components-bundle.zip components-bundle
+
+      - name: 计算 APK 大小 (用于 Release 说明)
+        id: size
+        run: |
+          APK=android-app/build/omp-server-android.apk
+          echo "apk_exists=$([ -f "$APK" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          [ -f "$APK" ] && echo "apk_mb=$(du -m "$APK" | cut -f1)" >> "$GITHUB_OUTPUT" || true
+
+      - name: 发布 / 更新 Pre-Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: pre-release
+          name: Pre-Release (持续更新)
+          prerelease: true
+          make_latest: false
+          body: |
+            自动构建（push 到 main 触发）。commit: `${{ github.sha }}`
+            - `omp-server-android.apk` — 完整成品（含 FRPC、pawncc、全部组件）
+            - `components-bundle.zip` — 源码构建产物，供混合模式复用
+          files: |
+            android-app/build/omp-server-android.apk
+            components-bundle.zip
+
+      - name: 上传 APK (PR 场景，仅 artifact)
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: omp-server-android-apk
+          path: android-app/build/omp-server-android.apk
+          retention-days: 7

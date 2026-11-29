@@ -1,0 +1,103 @@
+name: release
+
+# 手动触发：按输入的 tag 从源码重新构建并发布正式 Release
+# （正式版与 Pre-Release 构建流程一致，区别在于产出干净的正式 tag 与说明）
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag（如 v2.13.13）'
+        required: true
+        type: string
+      title:
+        description: 'Release 标题（可选，默认同 tag）'
+        required: false
+        type: string
+      notes:
+        description: 'Release 说明（可选）'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  NDK_VERSION: 27.2.12479018
+  BUILD_TOOLS: 34.0.0
+  PLATFORM: android-34
+
+jobs:
+  release:
+    name: 构建并发布正式 Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 安装 Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          add-to-path: true
+
+      - name: 安装 Conan + 构建工具
+        run: |
+          pip install --upgrade pip
+          pip install "conan==2.*" ninja
+          conan profile detect
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
+      - name: 安装 Android SDK (build-tools + platform)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;${{ env.BUILD_TOOLS }} platforms;${{ env.PLATFORM }}'
+
+      - name: 安装 kotlinc
+        run: |
+          KOTLINC_VER=2.0.20
+          curl -fsSL "https://github.com/JetBrains/kotlin/releases/download/v${KOTLINC_VER}/kotlin-compiler-${KOTLINC_VER}.zip" \
+            -o kotlinc.zip
+          unzip -q kotlinc.zip -d build/
+          echo "KOTLINC_HOME=$GITHUB_WORKSPACE/build/kotlinc" >> "$GITHUB_ENV"
+
+      - name: 从源码构建 native → components-bundle
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          chmod +x build/build-native.sh
+          ./build/build-native.sh
+
+      - name: 打包 APK
+        env:
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
+          ANDROID_BUILD_TOOLS: ${{ env.BUILD_TOOLS }}
+          ANDROID_PLATFORM: ${{ env.PLATFORM }}
+        run: |
+          chmod +x build/build-apk.sh
+          ./build/build-apk.sh
+
+      - name: 打包 components-bundle.zip
+        run: zip -qr components-bundle.zip components-bundle
+
+      - name: 发布正式 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: ${{ inputs.title || inputs.tag }}
+          prerelease: false
+          make_latest: true
+          body: |
+            ${{ inputs.notes }}
+            正式 Release（手动发布）。commit: `${{ github.sha }}`
+            - `omp-server-android.apk` — 完整成品
+            - `components-bundle.zip` — 构建输入
+          files: |
+            android-app/build/omp-server-android.apk
+            components-bundle.zip

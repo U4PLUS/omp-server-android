@@ -20,25 +20,34 @@ open.mp/                open.mp 服务器内核源码（含 lib/pawn 编译器�
 android-app/            安卓 APP 工程（Kotlin 源码/清单/资源/打包脚本）
 android-app/assets/server/   服务器运行时资源（config.json、组件清单、pawncc/include、gamemode 样例）
 pawn-include/           open.mp 官方 Pawn include 集
-tools/                  Android 交叉编译工具链配置（android-toolchain.cmake）
+build/                  标准化构建脚本（toolchain-arm64.cmake、build-native.sh、build-apk.sh）
+plugins/                第三方插件源码（filemanager/mapandreas/pawn-requests/sampvoice/sscanf/streamer）
+.github/workflows/      CI（build.yml → Pre-Release；release.yml → 正式 Release）
 AirportSpawn.pwn        示例游戏模式（机场出生 + /c 刷车）
 ```
 
 ## 构建
 
-### APP（android-app）
+推荐走 **GitHub Actions**：push 到 `main` 自动从源码全量构建并更新
+[Pre-Release](../../releases/tag/pre-release)；正式版用 `release.yml` 手动发布。
+本地构建见 [BUILD.md](BUILD.md)。最简流程：
+
 ```bash
-cd android-app
-./build-kotlin-apk.sh        # 依赖: NDK 26.3 / build-tools 34 / kotlinc / box64
-# 产物: build/omp-server-android.apk
+# native：内核 + 22 组件 + pawncc + 插件 → components-bundle/
+export ANDROID_NDK_HOME=/path/to/android-ndk   # 官方 NDK r25+
+pip install "conan==2.*" ninja
+./build/build-native.sh
+
+# APK：吃 components-bundle，用标准 x86_64 工具打包
+export ANDROID_SDK_ROOT=/path/to/android-sdk   # build-tools 34 + platform android-34
+export KOTLINC_HOME=/path/to/kotlinc
+./build/build-apk.sh
+# 产物: android-app/build/omp-server-android.apk
 ```
 
-### 服务器内核（libompserver.so）
-```bash
-cmake -B build-android -DCMAKE_TOOLCHAIN_FILE=tools/android-toolchain.cmake -S open.mp
-cmake --build build-android -j4
-# 产物: build-android/Output/Release/Server/omp-server → 改名 libompserver.so
-```
+> 旧版依赖 box64 / pseudo-ndk / `/opt/armtc` wrapper 的构建方式已废弃移除；
+> 也可继续用 `android-app/build-kotlin-apk.sh`（arm64 proot 本地环境），
+> 它在 `components-bundle/` 缺失时会自动从 Release 下载。
 
 ## Release
 

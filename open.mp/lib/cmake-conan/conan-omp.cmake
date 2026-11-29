@@ -620,26 +620,60 @@ function(_conan_omp_write_host_profile output build_type)
     else()
         set(_conan_cmake_generator "${CMAKE_GENERATOR}")
         if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
-            # Native arm64 host: build deps with the local /opt/armtc toolchain so the
-            # bundled NDK clang (x86_64) is never invoked; /opt/armtc targets android26.
-            string(APPEND _profile "tools.cmake.cmaketoolchain:user_toolchain=[\"/home/dsh/omp-server-android/omp-server-android/tools/android-arm64-native.cmake\"]\n")
-            string(APPEND _profile "tools.build:compiler_executables={\"c\": \"/opt/armtc/bin/clang\", \"cpp\": \"/opt/armtc/bin/clang++\"}\n")
+            # Native arm64 host (e.g. arm64 proot): the bundled NDK clang is an x86_64
+            # binary that cannot run here, so dependency builds must use a native arm64
+            # toolchain. Defaults target the local proot layout but can be overridden so
+            # this works on any arm64 host without editing this file.
+            set(_omp_conan_user_toolchain "$ENV{OMP_CONAN_USER_TOOLCHAIN}")
+            set(_omp_conan_c "$ENV{OMP_CONAN_COMPILER_C}")
+            set(_omp_conan_cxx "$ENV{OMP_CONAN_COMPILER_CXX}")
+            if(NOT _omp_conan_user_toolchain)
+                set(_omp_conan_user_toolchain
+                    "/home/dsh/omp-server-android/omp-server-android/tools/android-arm64-native.cmake")
+            endif()
+            if(NOT _omp_conan_c)
+                set(_omp_conan_c "/opt/armtc/bin/clang")
+            endif()
+            if(NOT _omp_conan_cxx)
+                set(_omp_conan_cxx "/opt/armtc/bin/clang++")
+            endif()
+            string(APPEND _profile "tools.cmake.cmaketoolchain:user_toolchain=[\"${_omp_conan_user_toolchain}\"]\n")
+            string(APPEND _profile "tools.build:compiler_executables={\"c\": \"${_omp_conan_c}\", \"cpp\": \"${_omp_conan_cxx}\"}\n")
         endif()
+        # Non-arm64 host (e.g. x86_64 CI): the NDK ships a native x86_64 clang that runs
+        # directly, so no user_toolchain / compiler_executables override is needed.
     endif()
     string(APPEND _profile "tools.cmake.cmaketoolchain:generator=${_conan_cmake_generator}\n")
     if(_os STREQUAL "Android")
         string(APPEND _profile "tools.android:ndk_path=${_android_ndk_path}\n")
-        if(NOT _android_user_toolchain_path)
-            # Native arm64 host: build conan deps with the local /opt/armtc toolchain
-            # (the bundled NDK clang is x86_64 and cannot run on this arm64 proot host).
-            set(_android_user_toolchain_path "/home/dsh/omp-server-android/omp-server-android/tools/android-arm64-native.cmake")
+        if(NOT _android_user_toolchain_path AND CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+            # Native arm64 host: build conan deps with a local arm64 toolchain (the
+            # bundled NDK clang is x86_64 and cannot run on this host). Overridable via
+            # OMP_CONAN_USER_TOOLCHAIN for other arm64 layouts.
+            set(_omp_conan_user_toolchain "$ENV{OMP_CONAN_USER_TOOLCHAIN}")
+            if(NOT _omp_conan_user_toolchain)
+                set(_omp_conan_user_toolchain
+                    "/home/dsh/omp-server-android/omp-server-android/tools/android-arm64-native.cmake")
+            endif()
+            set(_android_user_toolchain_path "${_omp_conan_user_toolchain}")
         endif()
         if(_android_user_toolchain_path)
             string(APPEND _profile "tools.cmake.cmaketoolchain:user_toolchain=[\"${_android_user_toolchain_path}\"]\n")
         endif()
-        # Force the native arm64 compiler executables so the Android-NDK clang
-        # (x86_64, unrunnable on this host) is never invoked for dependency builds.
-        string(APPEND _profile "tools.build:compiler_executables={\"c\": \"/opt/armtc/bin/clang\", \"cpp\": \"/opt/armtc/bin/clang++\"}\n")
+        # On a native arm64 host the NDK clang is x86_64 (unrunnable), so force native
+        # arm64 compiler executables for dependency builds. On non-arm64 hosts (x86_64
+        # CI) skip this entirely and let Conan/CMake use the NDK's native clang.
+        if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+            set(_omp_conan_c "$ENV{OMP_CONAN_COMPILER_C}")
+            set(_omp_conan_cxx "$ENV{OMP_CONAN_COMPILER_CXX}")
+            if(NOT _omp_conan_c)
+                set(_omp_conan_c "/opt/armtc/bin/clang")
+            endif()
+            if(NOT _omp_conan_cxx)
+                set(_omp_conan_cxx "/opt/armtc/bin/clang++")
+            endif()
+            string(APPEND _profile "tools.build:compiler_executables={\"c\": \"${_omp_conan_c}\", \"cpp\": \"${_omp_conan_cxx}\"}\n")
+        endif()
         if(_android_meson_c)
             string(APPEND _profile "tools.meson.mesontoolchain:extra_variables={\"binaries\":{\"c\":\"${_android_meson_c}\",\"cpp\":\"${_android_meson_cpp}\",\"ar\":\"${_android_meson_ar}\"}}\n")
         endif()
