@@ -11,6 +11,11 @@
 **/build/
 **/build-android/
 
+# 例外：build/ 下的标准化构建脚本是源码，必须纳入版本控制
+!build/
+!build/*.sh
+!build/*.cmake
+
 # 二进制产物（源码在 open.mp/lib/pawn）
 pawn-tools/
 android-app/lib/
