@@ -884,6 +884,16 @@ function(_conan_omp_install_package pkg_name pkg_version pkg_options)
             list(APPEND _conan_args "--options:host=${_translated_pkg_option}")
         endif()
 
+        # Android 交叉编译下，open.mp 只需 OpenSSL 静态库 (libcrypto.a/libssl.a)。
+        # Conan openssl recipe 默认 fips=True，会强制把 FIPS provider 链接成共享对象
+        # (libcrypto.so/fips.so)。该 -shared 链接步骤需要 Android CRT 启动对象
+        # (crtbegin_so.o/crtend_so.o)，而 Conan 生成的编译器包装脚本只传 include 路径、
+        # 不传链接器 sysroot，导致 "ld.lld: error: cannot open crtbegin_so.o"。
+        # 关闭 fips 即可消除唯一的 -shared 链接步骤，产出纯静态库。
+        if(_compiler STREQUAL "clang" AND pkg_name STREQUAL "openssl")
+            list(APPEND _conan_args "--options:host=openssl/*:fips=False")
+        endif()
+
         string(REPLACE ";" " " _conan_args_log "${_conan_args}")
         message(STATUS "Conan executing: ${CONAN_CMD} ${_conan_args_log}")
         execute_process(
