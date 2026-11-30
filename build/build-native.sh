@@ -98,9 +98,12 @@ for comp in "${COMPONENTS[@]}"; do
 done
 
 log "[1/4] 汇总内核与组件到 bundle"
-cp "$BUILD_DIR/omp/Server/Source/omp-server" "$BUNDLE/server/omp-server"
-# 组件 .so 落在各自 build 子目录，统一收集
-find "$BUILD_DIR/omp/Server/Components" -name '*.so' -exec cp {} "$BUNDLE/server/components/" \;
+# open.mp 的 Server/CMakeLists.txt 把输出统一重定向到 Output/<Config>/Server/
+# （内核 omp-server 直接放那，组件 .so 放其 components/ 子目录，PREFIX=""）。
+cp "$BUILD_DIR/omp/Output/Release/Server/omp-server" "$BUNDLE/server/omp-server"
+find "$BUILD_DIR/omp/Output/Release/Server/components" -name '*.so' \
+  -exec cp {} "$BUNDLE/server/components/" \;
+echo "components: $(ls "$BUNDLE/server/components" | wc -l) 个 .so"
 
 # =============================================================================
 # [2/4] Pawn 编译器 pawncc（独立 CMake 子项目，arm64，设备上运行）
