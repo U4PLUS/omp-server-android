@@ -40,10 +40,16 @@ set(CMAKE_ANDROID_ARCH_ABI "arm64-v8a")
 # （APK 打包时仍会附带 libc++_shared 供需要它的插件使用）。
 set(ANDROID_STL "c++_static" CACHE STRING "")
 set(CMAKE_ANDROID_STL_TYPE "c++_static")
-set(CMAKE_CXX_STDLIB "c++_static" CACHE STRING "The C++ standard library to use.")
-# open.mp 根 CMakeLists 在 UNIX 分支据 STATIC_STDCXX 决定是否 -static-libstdc++，
-# Android 下统一静态链接，设 TRUE 让其行为一致。
-set(STATIC_STDCXX TRUE CACHE BOOL "Statically link the C++ standard library.")
+# open.mp 根 CMakeLists 的 UNIX 分支会把 CMAKE_CXX_STDLIB 直接拼进
+# `-stdlib=${CMAKE_CXX_STDLIB}`（clang 驱动参数）。clang 只认 libc++/libstdc++，
+# c++_static 是 ANDROID_STL 的取值、不是 -stdlib 的合法值，会报
+# "invalid library name in argument '-stdlib=c++_static'"。
+# 实际静态/动态 STL 由下面的 ANDROID_STL=c++_static（NDK 官方机制）决定。
+set(CMAKE_CXX_STDLIB "libc++" CACHE STRING "The C++ standard library to use.")
+# 根 CMakeLists 据 STATIC_STDCXX 追加 -static-libstdc++；NDK clang 对该
+# GCC 时代的 flag 支持不确定，而 ANDROID_STL=c++_static 已由 NDK 官方工具链
+# 保证静态 libc++，故关掉这个多余 flag 消除链接期风险。
+set(STATIC_STDCXX FALSE CACHE BOOL "Statically link against libc++ (NDK STL handles this).")
 # 内核静态链接 OpenSSL（避免额外打包 libcrypto/libssl）
 set(SHARED_OPENSSL FALSE CACHE BOOL "Dynamically link OpenSSL.")
 

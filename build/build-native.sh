@@ -67,10 +67,15 @@ mkdir -p "$BUILD_DIR" "$BUNDLE/server/components" "$BUNDLE/pawn-tools" "$BUNDLE/
 # [1/4] 内核 + 组件（conan 依赖在 configure 阶段自动 install --build=missing）
 # =============================================================================
 log "[1/4] 配置 open.mp 内核 + 组件 (CMake + Conan + NDK)"
+# TARGET_BUILD_ARCH 传空：根 CMakeLists 的 Linux 分支会把该 cache 默认成 x86，
+# 导致 -m32 与 -march=x86 混进 aarch64 编译命令（clang 直接报错）。
+# 空值 → root 不加 -m32、SDK 不加 -march；conan-omp.cmake 会按 ANDROID_ABI
+# 在自己作用域内检测出 armv8（Conan profile 走的是 ANDROID_ABI 分支，不受影响）。
 cmake -S "$OMP_SRC" -B "$BUILD_DIR/omp" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+  -DTARGET_BUILD_ARCH= \
   -DANDROID_ABI=arm64-v8a \
   -DBUILD_SERVER=ON \
   -DBUILD_PAWN_COMPONENT=ON \
