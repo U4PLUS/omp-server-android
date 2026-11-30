@@ -50,6 +50,14 @@ jobs:
           echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
           echo "NDK: $NDK_PATH"
 
+      - name: 恢复 Conan 缓存
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.conan2
+          key: conan2-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            conan2-${{ runner.os }}-
+
       - name: 安装 Conan + 构建工具
         run: |
           pip install --upgrade pip
@@ -72,6 +80,13 @@ jobs:
         run: |
           chmod +x build/build-native.sh
           ./build/build-native.sh
+
+      - name: 保存 Conan 缓存
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.conan2
+          key: conan2-${{ runner.os }}-${{ github.sha }}
 
       - name: 打包 APK
         run: |
