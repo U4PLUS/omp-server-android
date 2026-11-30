@@ -164,7 +164,9 @@ assert start != -1 and end != -1 and start < end, '未找到 ANDROID 分支标�
 repl = ('  elseif(ANDROID)\n'
         '    # 直接使用命令行传入的路径，不再覆盖\n'
         '    set(Boost_INCLUDE_DIR "${BOOST_INCLUDEDIR}" CACHE INTERNAL "")\n'
+        '    set(Boost_INCLUDE_DIRS "${BOOST_INCLUDEDIR}" CACHE INTERNAL "")\n'
         '    set(Boost_LIBRARY_DIR "${BOOST_LIBRARYDIR}" CACHE INTERNAL "")\n'
+        '    set(Boost_LIBRARY_DIRS "${BOOST_LIBRARYDIR}" CACHE INTERNAL "")\n'
         '    set(Boost_LIBRARIES\n'
         '      "${Boost_LIBRARY_DIR}/libboost_random.a"\n'
         '      "${Boost_LIBRARY_DIR}/libboost_system.a"\n'
@@ -172,7 +174,15 @@ repl = ('  elseif(ANDROID)\n'
         '      "${Boost_LIBRARY_DIR}/libboost_filesystem.a"\n'
         '      "${Boost_LIBRARY_DIR}/libboost_chrono.a"\n'
         '      "${Boost_LIBRARY_DIR}/libboost_atomic.a"\n'
-        '    )\n')
+        '    )\n'
+        '    set(Boost_VERSION "1.78.0" CACHE INTERNAL "")\n'
+        '    set(Boost_VERSION_STRING "1.78.0" CACHE INTERNAL "")\n'
+        '    # cpprestsdk 期望的内部 interface 目标\n'
+        '    if(NOT TARGET cpprestsdk_boost_internal)\n'
+        '      add_library(cpprestsdk_boost_internal INTERFACE)\n'
+        '      target_include_directories(cpprestsdk_boost_internal INTERFACE "${Boost_INCLUDE_DIR}")\n'
+        '      target_link_libraries(cpprestsdk_boost_internal INTERFACE ${Boost_LIBRARIES})\n'
+        '    endif()\n')
 s = s[:start] + repl + s[end:]
 # 2) 替换 cpprestsdk_find_boost_android_package macro：去掉 find_package 调用
 macro_start = s.find('macro(cpprestsdk_find_boost_android_package)')
@@ -200,7 +210,7 @@ if macro_start != -1:
                   'endmacro()')
     s = s[:macro_start] + macro_repl + s[macro_end + len('endmacro()'):]
 open(p, 'w').write(s)
-print('  已修补 cpprest_find_boost.cmake：ANDROID 分支 + macro 均改为直接用传入路径')
+print('  已修补 cpprest_find_boost.cmake：ANDROID 分支 + macro 均改为直接用传入路径并创建内部目标')
 PYEOF
   rm -rf cpprest-build
   cmake -S "$DEPS/cpprestsdk/Release" -B cpprest-build -G Ninja \
