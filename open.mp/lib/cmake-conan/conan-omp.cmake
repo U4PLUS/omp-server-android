@@ -722,6 +722,12 @@ function(_conan_omp_write_host_profile output build_type)
             list(GET _android_crt_dir 0 _android_crt_dir)
             file(TO_CMAKE_PATH "${_android_crt_dir}" _android_crt_dir)
             if(EXISTS "${_android_crt_dir}/crtbegin_so.o")
+                # 关键通道：openssl recipe 通过编译器包装脚本把 cflags/cxxflags 的内容
+                # 一并传到链接阶段（链接命令里会重复出现 cflags），故把 -L<crt目录>
+                # 追加进 _android_flags（喂 cflags/cxxflags）即可保证 ld.lld 在
+                # -shared 链接 FIPS provider 时定位到 crtbegin_so.o。
+                # sharedlinkflags/exelinkflags openssl 的 make 构建不理会，仅保留无害。
+                list(APPEND _android_flags "-L${_android_crt_dir}")
                 string(REPLACE ";" "\", \"" _android_link_flags_text
                     "-L${_android_crt_dir}")
                 string(APPEND _profile
