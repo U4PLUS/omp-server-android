@@ -688,6 +688,29 @@ function(_conan_omp_write_host_profile output build_type)
         if(_arch STREQUAL "armv7" AND (CONAN_OMP_ANDROID_ARM_NEON OR CMAKE_ANDROID_ARM_NEON))
             list(APPEND _android_flags "-mfpu=neon" "-mthumb")
         endif()
+        # 给 clang 驱动完整的 target + sysroot。Conan 生成的编译器包装脚本会把 cflags
+        # 传到链接阶段，但默认只有 -isystem（仅头文件搜索），不含 --sysroot/--target，
+        # 导致链接共享库时 clang 驱动定位不到 Android CRT 启动对象
+        # (crtbegin_so.o/crtend_so.o)，报 "ld.lld: error: cannot open crtbegin_so.o"。
+        # 补上 --target + --sysroot 后 clang 驱动即可自动定位 CRT 对象。
+        set(_android_target_triple "")
+        if(_arch STREQUAL "armv8")
+            set(_android_target_triple "aarch64-linux-android")
+        elseif(_arch STREQUAL "armv7")
+            set(_android_target_triple "arm-linux-androideabi")
+        elseif(_arch STREQUAL "x86")
+            set(_android_target_triple "i686-linux-android")
+        elseif(_arch STREQUAL "x86_64")
+            set(_android_target_triple "x86_64-linux-android")
+        endif()
+        if(_android_target_triple)
+            list(APPEND _android_flags "--target=${_android_target_triple}${_android_api_level}")
+        endif()
+        # llvm sysroot = <ndk prebuilt>/sysroot（_android_ndk_path 已指向 prebuilt 目录）
+        set(_android_llvm_sysroot "${_android_ndk_path}/sysroot")
+        if(EXISTS "${_android_llvm_sysroot}")
+            list(APPEND _android_flags "--sysroot=${_android_llvm_sysroot}")
+        endif()
         string(REPLACE ";" "\", \"" _android_flags_text "${_android_flags}")
         string(APPEND _profile "tools.build:cflags=[\"${_android_flags_text}\"]\n")
         string(APPEND _profile "tools.build:cxxflags=[\"${_android_flags_text}\"]\n")
