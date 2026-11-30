@@ -10,9 +10,9 @@ clone() { # clone <url> <branch> <dest>
     echo "  已存在: $dest（跳过）"; return 0
   fi
   echo "  clone $url ($branch) -> ${dest#$ROOT/}"
-  git clone --depth 1 --branch "$branch" "$url" "$dest" 2>&1 | sed 's/^/    /' || {
+  git clone --depth 1 --recurse-submodules --shallow-submodules --branch "$branch" "$url" "$dest" 2>&1 | sed 's/^/    /' || {
     # 无该分支则退回默认分支
-    git clone --depth 1 "$url" "$dest" 2>&1 | sed 's/^/    /' || {
+    git clone --depth 1 --recurse-submodules --shallow-submodules "$url" "$dest" 2>&1 | sed 's/^/    /' || {
       echo "  警告: $dest 克隆失败，对应插件将跳过" >&2; return 0; }
   }
 }
