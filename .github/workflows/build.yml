@@ -62,7 +62,9 @@ jobs:
 
       - name: 从源码构建 native → components-bundle
         run: |
-          chmod +x build/build-native.sh
+          chmod +x build/build-native.sh build/fetch-plugin-deps.sh
+          # 先拉重型插件依赖（sampvoice/streamer）；缺失依赖的插件会自动跳过
+          ./build/fetch-plugin-deps.sh
           ./build/build-native.sh
 
       - name: 保存 Conan 缓存
