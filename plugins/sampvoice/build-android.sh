@@ -40,6 +40,7 @@ cmake -S "$SRC" -B "$SRC/android-build" \
   -DCMAKE_BUILD_TYPE=Release \
   -DANDROID_ABI=arm64-v8a \
   -DBUILD_CLIENT=OFF \
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   -DCMAKE_CXX_FLAGS="-Wno-format-security -Wno-error=format-security -Wno-format"
 cmake --build "$SRC/android-build" -j2
 echo "输出: $SRC/android-build/server/sampvoice.so"
