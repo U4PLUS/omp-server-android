@@ -60,7 +60,11 @@ endif()
 if(UNIX OR CMAKE_SYSTEM_NAME STREQUAL "Generic")
   add_definitions(-DLINUX -DENABLE_BINRELOC -g)
   include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../linux)
-  link_libraries(pthread)
+  # Android/bionic 的 pthread 符号直接在 libc.so 里，没有独立 libpthread，
+  # 传 -lpthread 会让 ld.lld 报 "unable to find library -lpthread"。
+  if(NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
+    link_libraries(pthread)
+  endif()
 endif()
 
 if(APPLE)
