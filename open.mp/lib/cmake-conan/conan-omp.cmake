@@ -711,6 +711,25 @@ function(_conan_omp_write_host_profile output build_type)
         if(EXISTS "${_android_llvm_sysroot}")
             list(APPEND _android_flags "--sysroot=${_android_llvm_sysroot}")
         endif()
+        # 决定性修复：直接定位 NDK clang 资源库目录（含 crtbegin_so.o/crtend_so.o），
+        # 作为链接搜索路径注入，不依赖 clang 驱动的自动定位。OpenSSL 即使 no-shared
+        # 仍会链接一个共享对象 (FIPS provider)，该链接需 CRT 启动对象；仅给 --target/
+        # --sysroot 时 clang 驱动仍定位不到（NDK 27 的 crt 对象在 clang 资源库目录，
+        # 不在 sysroot 里），故显式把该目录加入链接搜索路径。
+        file(GLOB _android_crt_dir
+            "${_android_ndk_path}/lib/clang/*/lib/linux")
+        if(_android_crt_dir)
+            list(GET _android_crt_dir 0 _android_crt_dir)
+            file(TO_CMAKE_PATH "${_android_crt_dir}" _android_crt_dir)
+            if(EXISTS "${_android_crt_dir}/crtbegin_so.o")
+                string(REPLACE ";" "\", \"" _android_link_flags_text
+                    "-L${_android_crt_dir}")
+                string(APPEND _profile
+                    "tools.build:sharedlinkflags=[\"${_android_link_flags_text}\"]\n")
+                string(APPEND _profile
+                    "tools.build:exelinkflags=[\"${_android_link_flags_text}\"]\n")
+            endif()
+        endif()
         string(REPLACE ";" "\", \"" _android_flags_text "${_android_flags}")
         string(APPEND _profile "tools.build:cflags=[\"${_android_flags_text}\"]\n")
         string(APPEND _profile "tools.build:cxxflags=[\"${_android_flags_text}\"]\n")
