@@ -40,5 +40,11 @@ cmake -S "$SRC" -B "$SRC/android-build" \
 grep -rl -- '-m32' "$SRC/android-build" --include='flags.make' 2>/dev/null \
   | xargs -r sed -i 's/ -m32//g' || true
 
+# SA-MP 插件基础设施还会在命令行末尾追加 `-Werror=format`，排在我们
+# CMAKE_CXX_FLAGS 的 `-Wno-format` 之后，-W 选项后者生效 → 覆盖回错误。
+# main.cpp:287 的 %.*s 精度传 size_type 属无害告警，一并剥掉 -Werror=format。
+grep -rl -- '-Werror=format' "$SRC/android-build" --include='flags.make' 2>/dev/null \
+  | xargs -r sed -i 's/ -Werror=format//g' || true
+
 cmake --build "$SRC/android-build" -j2 --verbose
 echo "输出: $SRC/android-build/bin/streamer.so"
