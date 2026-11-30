@@ -109,7 +109,7 @@ if [ ! -f "$DEPS/boost_1_78_0/stage/lib/libboost_system.a" ]; then
     cat > user-config.jam <<EOF
 using clang : android
   : $TC/bin/clang++
-  : <cxxflags>"--target=$TARGET_TRIPLE --sysroot=$SYSROOT -fPIC -D__ANDROID_API__=$API"
+  : <cxxflags>"--target=$TARGET_TRIPLE --sysroot=$SYSROOT -fPIC"
     <linkflags>"--target=$TARGET_TRIPLE --sysroot=$SYSROOT"
   ;
 EOF
@@ -124,7 +124,14 @@ EOF
       --with-system --with-thread --with-chrono --with-filesystem \
       --with-atomic --with-random --with-date_time --with-regex \
       --stagedir=stage \
-      stage
+      stage || echo "  b2 返回非 0（个别目标失败，下面校验必需库）" >&2
+    # b2 偶发对某个非必需目标报 fail 导致整体退出码非 0；只要 8 个必需
+    # 静态库都在即可继续（缺失才真正失败）。
+    miss=""
+    for l in system thread chrono filesystem atomic random date_time regex; do
+      [ -f "stage/lib/libboost_$l.a" ] || miss="$miss $l"
+    done
+    [ -z "$miss" ] || { echo "  boost 缺少必需库:$miss" >&2; exit 1; }
   )
 else
   log "boost 已完成，跳过"

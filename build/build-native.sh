@@ -142,18 +142,17 @@ export OMP_SDK="$OMP_SRC"
 if [ -x "$ROOT/build/build-pawnreq-deps.sh" ] || [ -f "$ROOT/build/build-pawnreq-deps.sh" ]; then
   if [ -f "$ROOT/build/build-pawnreq-deps.sh" ] && [ -d "$PLUGINS_DIR/pawn-requests" ]; then
     log "  预构建 pawn-requests 依赖 (cpprestsdk/boost/openssl/zlib)"
-    if DEP_OUT="$(bash "$ROOT/build/build-pawnreq-deps.sh" 2>&1)"; then
-      echo "$DEP_OUT" | tail -5
-      # 从脚本最后两行取出导出路径
-      _pdeps="$(echo "$DEP_OUT" | sed -n 's/^OMP_PLUGIN_DEPS=//p' | tail -1)"
-      _popenssl="$(echo "$DEP_OUT" | sed -n 's/^OMP_PLUGIN_OPENSSL=//p' | tail -1)"
+    DEP_LOG="$BUILD_DIR/pawnreq-deps.log"
+    if bash "$ROOT/build/build-pawnreq-deps.sh" 2>&1 | tee "$DEP_LOG"; then
+      _pdeps="$(sed -n 's/^OMP_PLUGIN_DEPS=//p' "$DEP_LOG" | tail -1)"
+      _popenssl="$(sed -n 's/^OMP_PLUGIN_OPENSSL=//p' "$DEP_LOG" | tail -1)"
       [ -n "$_pdeps" ] && export OMP_PLUGIN_DEPS="$_pdeps"
       [ -n "$_popenssl" ] && export OMP_PLUGIN_OPENSSL="$_popenssl"
       echo "  OMP_PLUGIN_DEPS=$OMP_PLUGIN_DEPS"
       echo "  OMP_PLUGIN_OPENSSL=$OMP_PLUGIN_OPENSSL"
     else
       echo "  警告: pawn-requests 依赖构建失败，跳过该插件（不影响其余产物）" >&2
-      echo "$DEP_OUT" | tail -20 >&2
+      tail -40 "$DEP_LOG" >&2 || true
     fi
   fi
 fi
