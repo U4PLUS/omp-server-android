@@ -10,7 +10,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include_directories(
 	robin-hood-hashing/src/include
 	string-view-lite/include
-	open.mp/include
+	open.mp
 	span-lite/include
 	glm
 	amx
