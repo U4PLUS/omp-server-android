@@ -9,7 +9,7 @@
 #   ANDROID_SDK_ROOT / ANDROID_HOME   Android SDK 根目录
 #   ANDROID_BUILD_TOOLS               build-tools 版本（默认 34.0.0）
 #   ANDROID_PLATFORM                  platform 版本（默认 android-34）
-#   KOTLINC_HOME                      kotlinc 根目录（含 compiler.jar）
+#   KOTLINC_HOME                      kotlinc 根目录（含 lib/*.jar）
 #   JAVA_HOME                         JDK 17+（d8/apksigner/keytool 需要）
 #
 # 用法：
@@ -97,14 +97,16 @@ cp "$SRC/omp-server" "$APP/lib/arm64-v8a/libompserver.so"
 # ---- [2/6] kotlinc ----
 log "[2/6] 编译 Kotlin 源码 (kotlinc)"
 rm -rf "$B/dex"/*
-java -cp "$KOTLINC/compiler.jar:$KOTLINC/stdlib.jar:$KOTLINC/trove4j.jar:$KOTLINC/script-runtime.jar:$KOTLINC/annotations.jar:$KOTLINC/kotlinx-coroutines.jar" \
+# kotlinc 官方 zip 布局是 kotlinc/lib/*.jar（kotlin-compiler.jar、kotlin-stdlib.jar…），
+# 旧写法按扁平 compiler.jar/stdlib.jar 找会 ClassNotFoundException。
+java -cp "$KOTLINC/lib/*" \
   org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-  -no-stdlib -no-reflect -classpath "$KOTLINC/stdlib.jar:$PLATFORM_JAR" \
+  -no-stdlib -no-reflect -classpath "$KOTLINC/lib/kotlin-stdlib.jar:$PLATFORM_JAR" \
   -d "$B/app.jar" "$APP"/kt/src/*.kt
 
 # ---- [3/6] d8 ----
 log "[3/6] dex 化 (d8)"
-"$BT/d8" --release --min-api 26 --output "$B/dex" "$B/app.jar" "$KOTLINC/stdlib.jar"
+"$BT/d8" --release --min-api 26 --output "$B/dex" "$B/app.jar" "$KOTLINC/lib/kotlin-stdlib.jar"
 
 # ---- [4/6] aapt2 ----
 log "[4/6] 资源编译与链接 (aapt2, x86_64)"
