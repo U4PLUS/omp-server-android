@@ -148,6 +148,26 @@ if [ ! -f "$DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" ]; then
       --branch v2.10.19 https://github.com/microsoft/cpprestsdk.git cpprestsdk \
       || fail "cpprestsdk clone 失败"
   fi
+  # cpprestsdk 2.10.19 的 cmake/cpprest_find_boost.cmake 在 ANDROID 分支里把
+  # BOOST_ROOT/BOOST_LIBRARYDIR/Boost_ARCHITECTURE 用 CACHE INTERNAL 强制指向
+  # Boost-for-Android/build/out/x86（x86!），覆盖我们传入的 arm64 路径 → 找不到
+  # Boost。这里把该 ANDROID 分支替换为：直接用命令行传入的 BOOST_ROOT/
+  # BOOST_LIBRARYDIR + 不带架构后缀的库名。
+  python3 - "$DEPS/cpprestsdk/cmake/cpprest_find_boost.cmake" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+start = s.find('  elseif(ANDROID)')
+end = s.find('  elseif(UNIX)')
+assert start != -1 and end != -1 and start < end, '未找到 ANDROID 分支标记'
+repl = ('  elseif(ANDROID)\n'
+        '    cpprestsdk_find_boost_android_package(Boost EXACT REQUIRED COMPONENTS '
+        'random system thread filesystem chrono atomic)\n')
+s = s[:start] + repl + s[end:]
+open(p, 'w').write(s)
+print('  已修补 cpprest_find_boost.cmake 的 ANDROID 分支')
+PYEOF
+  rm -rf cpprest-build
   cmake -S cpprestsdk/Release -B cpprest-build -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$OMP_TOOLCHAIN" \
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$API \
