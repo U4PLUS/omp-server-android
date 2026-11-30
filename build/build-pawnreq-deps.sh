@@ -109,7 +109,7 @@ if [ ! -f "$DEPS/boost_1_78_0/stage/lib/libboost_system.a" ]; then
     cat > user-config.jam <<EOF
 using clang : android
   : $TC/bin/clang++
-  : <cxxflags>"--target=$TARGET_TRIPLE --sysroot=$SYSROOT -fPIC"
+  : <cxxflags>"--target=$TARGET_TRIPLE --sysroot=$SYSROOT -fPIC -D_LIBCPP_ENABLE_CXX17_REMOVED_UNARY_BINARY_FUNCTION"
     <linkflags>"--target=$TARGET_TRIPLE --sysroot=$SYSROOT"
   ;
 EOF
