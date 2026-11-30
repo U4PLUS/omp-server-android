@@ -30,5 +30,5 @@ cmake -S "$SRC" -B "$SRC/android-build" \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   -DCMAKE_C_FLAGS="-DLINUX=1 -DHAVE_STDINT_H=1" \
   -DCMAKE_CXX_FLAGS="-DLINUX=1 -DHAVE_STDINT_H=1 -DGLM_FORCE_PURE -D_LIBCPP_ENABLE_CXX17_REMOVED_UNARY_BINARY_FUNCTION -Wno-enum-constexpr-conversion -include $SRC/omp_android_fix.h"
-cmake --build "$SRC/android-build" -j2
+cmake --build "$SRC/android-build" -j2 --verbose
 echo "输出: $SRC/android-build/bin/streamer.so"
