@@ -143,9 +143,9 @@ fi
 # =============================================================================
 if [ ! -f "$DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" ]; then
   log "构建 cpprestsdk 2.10.19 (shared)"
-  if [ ! -d cpprestsdk/.git ]; then
+  if [ ! -d "$DEPS/cpprestsdk/.git" ]; then
     git clone --depth 1 --recurse-submodules --shallow-submodules \
-      --branch v2.10.19 https://github.com/microsoft/cpprestsdk.git cpprestsdk \
+      --branch v2.10.19 https://github.com/microsoft/cpprestsdk.git "$DEPS/cpprestsdk" \
       || fail "cpprestsdk clone 失败"
   fi
   # cpprestsdk 2.10.19 的 cmake/cpprest_find_boost.cmake 在 ANDROID 分支里把
@@ -153,7 +153,7 @@ if [ ! -f "$DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" ]; then
   # Boost-for-Android/build/out/x86（x86!），覆盖我们传入的 arm64 路径 → 找不到
   # Boost。这里把该 ANDROID 分支替换为：直接用命令行传入的 BOOST_ROOT/
   # BOOST_LIBRARYDIR + 不带架构后缀的库名。
-  python3 - "$DEPS/cpprestsdk/cmake/cpprest_find_boost.cmake" <<'PYEOF'
+  python3 - "$DEPS/cpprestsdk/Release/cmake/cpprest_find_boost.cmake" <<'PYEOF'
 import sys
 p = sys.argv[1]
 s = open(p).read()
@@ -168,7 +168,7 @@ open(p, 'w').write(s)
 print('  已修补 cpprest_find_boost.cmake 的 ANDROID 分支')
 PYEOF
   rm -rf cpprest-build
-  cmake -S cpprestsdk/Release -B cpprest-build -G Ninja \
+  cmake -S "$DEPS/cpprestsdk/Release" -B cpprest-build -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$OMP_TOOLCHAIN" \
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$API \
     -DCMAKE_BUILD_TYPE=Release \
