@@ -27,6 +27,10 @@ add_definitions(
 	-DPAWN_CELL_SIZE=32
 	-DLINUX=1
 	-DSSCANF_OMPSERVER
+	# vendored amx/sclinux.h 检测 __BYTE_ORDER；arm64 小端，用 clang 内建宏
+	-D__BYTE_ORDER=__ORDER_LITTLE_ENDIAN__
+	-D__LITTLE_ENDIAN=__ORDER_LITTLE_ENDIAN__
+	-D__BIG_ENDIAN=__ORDER_BIG_ENDIAN__
 )
 
 add_library(sscanf MODULE
