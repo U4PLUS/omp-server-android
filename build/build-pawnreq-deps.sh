@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# =============================================================================
+# 为 pawn-requests 插件交叉编译 Android arm64 依赖（GitHub Actions 里跑）：
+#   zlib 静态 + openssl 3.0.13 静态 + boost 1.78.0 静态 + cpprestsdk 2.10.x 动态
+#
+# 产出目录（默认 $ROOT/build/pawnreq-deps）布局严格匹配
+# plugins/pawn-requests/CMakeLists-android.txt 的硬编码路径：
+#   $DEPS/boost_1_78_0/{boost 头, stage/lib/*.a}
+#   $DEPS/openssl/{include, libssl.a, libcrypto.a}   ← lib 直接放根目录
+#   $DEPS/zlib-install/{include, lib/libz.a}
+#   $DEPS/cpprestsdk/{Release/libs/websocketpp, ...}
+#   $DEPS/cpprestsdk-install/{include, lib/libcpprest.so.2.10}
+#
+# 用法：./build/build-pawnreq-deps.sh
+#   环境：ANDROID_NDK_HOME 必须指向 NDK（r26+）。结果路径写到 stdout 供上层 export。
+# 说明：任何一步失败都会以非 0 退出，调用方应视作"依赖不可用→跳过 pawn-requests"，
+#       不阻塞其余产物。
+# =============================================================================
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEPS="${OMP_PLUGIN_DEPS:-$ROOT/build/pawnreq-deps}"
+SRC_DIR="$DEPS/src"
+JOBS="$(nproc 2>/dev/null || echo 4)"
+
+NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+[ -n "$NDK" ] && [ -d "$NDK" ] || { echo "错误: ANDROID_NDK_HOME 未设置或不存在" >&2; exit 1; }
+HOST_TAG="linux-x86_64"
+TC="$NDK/toolchains/llvm/prebuilt/$HOST_TAG"
+CROSS="$TC/bin/aarch64-linux-android26-"
+SYSROOT="$TC/sysroot"
+API=26
+TARGET_TRIPLE="aarch64-linux-android26"
+# CMake 通用工具链文件（仓库内）
+OMP_TOOLCHAIN="$ROOT/build/toolchain-arm64.cmake"
+
+log()  { echo "==> [pawnreq-deps] $*"; }
+fail() { echo "错误: $*" >&2; exit 1; }
+
+mkdir -p "$DEPS" "$SRC_DIR"
+cd "$SRC_DIR"
+
+# ---- 下载工具 ----
+fetch() { # fetch <url> <outfile>
+  local url="$1" out="$2"
+  [ -f "$out" ] && { log "已存在 $(basename "$out")，跳过下载"; return 0; }
+  log "下载 $url"
+  curl -fL --retry 3 -o "$out" "$url" || fail "下载失败: $url"
+}
+
+# =============================================================================
+# 1) zlib 1.3.1（静态）
+# =============================================================================
+if [ ! -f "$DEPS/zlib-install/lib/libz.a" ]; then
+  log "构建 zlib 1.3.1 (static)"
+  fetch "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz" zlib.tar.gz
+  rm -rf zlib-1.3.1 && tar xf zlib.tar.gz
+  cmake -S zlib-1.3.1 -B zlib-build -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="$OMP_TOOLCHAIN" \
+    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$API \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DCMAKE_INSTALL_PREFIX="$DEPS/zlib-install" \
+    -DZLIB_BUILD_EXAMPLES=OFF
+  cmake --build zlib-build -j "$JOBS"
+  cmake --install zlib-build
+else
+  log "zlib 已完成，跳过"
+fi
+
+# =============================================================================
+# 2) openssl 3.0.13（静态，lib 放到 $DEPS/openssl 根目录，匹配 OPENSSL_LIB=$OPENSSL_ROOT）
+# =============================================================================
+if [ ! -f "$DEPS/openssl/libssl.a" ]; then
+  log "构建 openssl 3.0.13 (static, android-arm64)"
+  fetch "https://github.com/openssl/openssl/releases/download/openssl-3.0.13/openssl-3.0.13.tar.gz" openssl.tar.gz
+  rm -rf openssl-3.0.13 && tar xf openssl.tar.gz
+  (
+    cd openssl-3.0.13
+    export ANDROID_NDK_ROOT="$NDK"
+    export PATH="$TC/bin:$PATH"
+    export CC="${CROSS}clang" CXX="${CROSS}clang++" AR="${CROSS}ar" RANLIB="${CROSS}ranlib"
+    ./Configure android-arm64 -D__ANDROID_API__=$API \
+      no-shared no-tests no-async no-ui-console \
+      --prefix="$DEPS/openssl-prefix" \
+      -I"$SYSROOT/usr/include"
+    make -j "$JOBS"
+    make install_sw
+  )
+  # 把静态库与头文件摆到 CMakeLists 期望的位置
+  mkdir -p "$DEPS/openssl"
+  cp "$DEPS/openssl-prefix/lib/libssl.a" "$DEPS/openssl/libssl.a"
+  cp "$DEPS/openssl-prefix/lib/libcrypto.a" "$DEPS/openssl/libcrypto.a"
+  cp -r "$DEPS/openssl-prefix/include" "$DEPS/openssl/include"
+else
+  log "openssl 已完成，跳过"
+fi
+
+# =============================================================================
+# 3) boost 1.78.0（静态：system/thread/chrono/filesystem/atomic/random/date_time/regex）
+#    在源目录内原地构建，产物落到 boost_1_78_0/stage/lib，头文件即 boost_1_78_0/boost。
+# =============================================================================
+if [ ! -f "$DEPS/boost_1_78_0/stage/lib/libboost_system.a" ]; then
+  log "构建 boost 1.78.0 (static, android arm64)"
+  fetch "https://archives.boost.io/release/1.78.0/source/boost_1_78_0.tar.bz2" boost.tar.bz2
+  rm -rf boost_1_78_0 && tar xf boost.tar.bz2
+  (
+    cd boost_1_78_0
+    ./bootstrap.sh --with-toolset=clang >/dev/null
+    cat > user-config.jam <<EOF
+using clang : android
+  : $TC/bin/clang++
+  : <cxxflags>"--target=$TARGET_TRIPLE --sysroot=$SYSROOT -fPIC -D__ANDROID_API__=$API"
+    <linkflags>"--target=$TARGET_TRIPLE --sysroot=$SYSROOT"
+  ;
+EOF
+    ./b2 -j "$JOBS" \
+      --user-config=./user-config.jam \
+      toolset=clang-android \
+      target-os=android \
+      threading=multi \
+      link=static runtime-link=static \
+      address-model=64 architecture=arm \
+      variant=release \
+      --with-system --with-thread --with-chrono --with-filesystem \
+      --with-atomic --with-random --with-date_time --with-regex \
+      --stagedir=stage \
+      stage
+  )
+else
+  log "boost 已完成，跳过"
+fi
+
+# =============================================================================
+# 4) cpprestsdk 2.10.19（动态，SONAME libcpprest.so.2.10）
+#    clone 带子模块（Release/libs/websocketpp 头文件在 CMakeLists 里被引用）。
+# =============================================================================
+if [ ! -f "$DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" ]; then
+  log "构建 cpprestsdk 2.10.19 (shared)"
+  if [ ! -d cpprestsdk/.git ]; then
+    git clone --depth 1 --recurse-submodules --shallow-submodules \
+      --branch v2.10.19 https://github.com/microsoft/cpprestsdk.git cpprestsdk \
+      || fail "cpprestsdk clone 失败"
+  fi
+  cmake -S cpprestsdk/Release -B cpprest-build -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="$OMP_TOOLCHAIN" \
+    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$API \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DBUILD_SHARED_LIBS=ON \
+    -DBUILD_TESTS=OFF -DBUILD_SAMPLES=OFF \
+    -DCPPREST_EXCLUDE_WEBSOCKETS=OFF \
+    -DBOOST_ROOT="$DEPS/boost_1_78_0" \
+    -DBOOST_INCLUDEDIR="$DEPS/boost_1_78_0" \
+    -DBOOST_LIBRARYDIR="$DEPS/boost_1_78_0/stage/lib" \
+    -DBoost_NO_SYSTEM_PATHS=ON \
+    -DOPENSSL_ROOT_DIR="$DEPS/openssl" \
+    -DOPENSSL_INCLUDE_DIR="$DEPS/openssl/include" \
+    -DOPENSSL_SSL_LIBRARY="$DEPS/openssl/libssl.a" \
+    -DOPENSSL_CRYPTO_LIBRARY="$DEPS/openssl/libcrypto.a" \
+    -DZLIB_ROOT="$DEPS/zlib-install" \
+    -DWEBSOCKETPP_INCLUDE_DIR="$DEPS/cpprestsdk/Release/libs/websocketpp" \
+    -DCMAKE_INSTALL_PREFIX="$DEPS/cpprestsdk-install"
+  cmake --build cpprest-build -j "$JOBS"
+  cmake --install cpprest-build
+else
+  log "cpprestsdk 已完成，跳过"
+fi
+
+# ---- 校验关键产物 ----
+for f in \
+  "$DEPS/zlib-install/lib/libz.a" \
+  "$DEPS/openssl/libssl.a" "$DEPS/openssl/libcrypto.a" \
+  "$DEPS/boost_1_78_0/stage/lib/libboost_system.a" \
+  "$DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" \
+  "$DEPS/cpprestsdk/Release/libs/websocketpp"; do
+  [ -e "$f" ] || fail "缺少产物: $f"
+done
+log "全部依赖就绪: $DEPS"
+echo "OMP_PLUGIN_DEPS=$DEPS"
+echo "OMP_PLUGIN_OPENSSL=$DEPS/openssl"

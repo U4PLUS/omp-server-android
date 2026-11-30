@@ -25,6 +25,18 @@ rm -rf "$SRC/android-build"
 cmake -S "$SRC" -B "$SRC/android-build" \
   -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
   -DCMAKE_BUILD_TYPE=Release \
-  -DANDROID_ABI=arm64-v8a
+  -DANDROID_ABI=arm64-v8a \
+  -DTARGET_ARCH=arm64 \
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+  -DCMAKE_CXX_FLAGS="-Wno-error=format -Wno-format"
+
+# 与 streamer 相同的清理：SA-MP 插件基础设施可能注入 -m32（32 位 x86 遗留）和
+# -Werror=format，在 arm64 下会破坏链接 / 把无害警告升级为错误。configure 后
+# 从生成的 flags 文件里剥掉（不存在时无操作）。
+grep -rl -- '-m32' "$SRC/android-build" --include='flags.make' 2>/dev/null \
+  | xargs -r sed -i 's/ -m32//g' || true
+grep -rl -- '-Werror=format' "$SRC/android-build" --include='flags.make' 2>/dev/null \
+  | xargs -r sed -i 's/ -Werror=format//g' || true
+
 cmake --build "$SRC/android-build" -j2
 echo "输出: $SRC/android-build/requests.so"

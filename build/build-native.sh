@@ -135,6 +135,29 @@ PLUGIN_OUT="$BUNDLE/server/components"
 mkdir -p "$PLUGIN_OUT"
 export OMP_TOOLCHAIN_FILE="$TOOLCHAIN"
 export OMP_SDK="$OMP_SRC"
+
+# pawn-requests 需要预编译好的 cpprestsdk/boost/openssl/zlib。CI 里现场为
+# Android arm64 交叉编译这些依赖（源码构建，无需主机预装）。失败仅警告，
+# pawn-requests 的 build-android.sh 会因依赖缺失自行跳过。
+if [ -x "$ROOT/build/build-pawnreq-deps.sh" ] || [ -f "$ROOT/build/build-pawnreq-deps.sh" ]; then
+  if [ -f "$ROOT/build/build-pawnreq-deps.sh" ] && [ -d "$PLUGINS_DIR/pawn-requests" ]; then
+    log "  预构建 pawn-requests 依赖 (cpprestsdk/boost/openssl/zlib)"
+    if DEP_OUT="$(bash "$ROOT/build/build-pawnreq-deps.sh" 2>&1)"; then
+      echo "$DEP_OUT" | tail -5
+      # 从脚本最后两行取出导出路径
+      _pdeps="$(echo "$DEP_OUT" | sed -n 's/^OMP_PLUGIN_DEPS=//p' | tail -1)"
+      _popenssl="$(echo "$DEP_OUT" | sed -n 's/^OMP_PLUGIN_OPENSSL=//p' | tail -1)"
+      [ -n "$_pdeps" ] && export OMP_PLUGIN_DEPS="$_pdeps"
+      [ -n "$_popenssl" ] && export OMP_PLUGIN_OPENSSL="$_popenssl"
+      echo "  OMP_PLUGIN_DEPS=$OMP_PLUGIN_DEPS"
+      echo "  OMP_PLUGIN_OPENSSL=$OMP_PLUGIN_OPENSSL"
+    else
+      echo "  警告: pawn-requests 依赖构建失败，跳过该插件（不影响其余产物）" >&2
+      echo "$DEP_OUT" | tail -20 >&2
+    fi
+  fi
+fi
+
 for pdir in "$PLUGINS_DIR"/*/; do
   pname="$(basename "$pdir")"
   script="$pdir/build-android.sh"
