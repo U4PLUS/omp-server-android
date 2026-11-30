@@ -157,15 +157,50 @@ if [ ! -f "$DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" ]; then
 import sys
 p = sys.argv[1]
 s = open(p).read()
+# 1) 替换 ANDROID 分支：去掉硬编码路径，直接用传入的 BOOST_ROOT 等
 start = s.find('  elseif(ANDROID)')
 end = s.find('  elseif(UNIX)')
 assert start != -1 and end != -1 and start < end, '未找到 ANDROID 分支标记'
 repl = ('  elseif(ANDROID)\n'
-        '    cpprestsdk_find_boost_android_package(Boost EXACT REQUIRED COMPONENTS '
-        'random system thread filesystem chrono atomic)\n')
+        '    # 直接使用命令行传入的路径，不再覆盖\n'
+        '    set(Boost_INCLUDE_DIR "${BOOST_INCLUDEDIR}" CACHE INTERNAL "")\n'
+        '    set(Boost_LIBRARY_DIR "${BOOST_LIBRARYDIR}" CACHE INTERNAL "")\n'
+        '    set(Boost_LIBRARIES\n'
+        '      "${Boost_LIBRARY_DIR}/libboost_random.a"\n'
+        '      "${Boost_LIBRARY_DIR}/libboost_system.a"\n'
+        '      "${Boost_LIBRARY_DIR}/libboost_thread.a"\n'
+        '      "${Boost_LIBRARY_DIR}/libboost_filesystem.a"\n'
+        '      "${Boost_LIBRARY_DIR}/libboost_chrono.a"\n'
+        '      "${Boost_LIBRARY_DIR}/libboost_atomic.a"\n'
+        '    )\n')
 s = s[:start] + repl + s[end:]
+# 2) 替换 cpprestsdk_find_boost_android_package macro：去掉 find_package 调用
+macro_start = s.find('macro(cpprestsdk_find_boost_android_package)')
+if macro_start != -1:
+    macro_end = s.find('endmacro()', macro_start)
+    assert macro_end != -1, '未找到 endmacro'
+    macro_repl = ('macro(cpprestsdk_find_boost_android_package)\n'
+                  '  set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE NEVER)\n'
+                  '  set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY NEVER)\n'
+                  '  set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)\n'
+                  '  if(CMAKE_HOST_WIN32)\n'
+                  '    set(WIN32 1)\n'
+                  '    set(UNIX)\n'
+                  '  elseif(CMAKE_HOST_APPLE)\n'
+                  '    set(APPLE 1)\n'
+                  '    set(UNIX)\n'
+                  '  endif()\n'
+                  '  # 直接使用上层设置的 Boost_* 变量，不再调用 find_package（CMake 4.5 已移除）\n'
+                  '  set(APPLE)\n'
+                  '  set(WIN32)\n'
+                  '  set(UNIX 1)\n'
+                  '  set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)\n'
+                  '  set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)\n'
+                  '  set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM ONLY)\n'
+                  'endmacro()')
+    s = s[:macro_start] + macro_repl + s[macro_end + len('endmacro()'):]
 open(p, 'w').write(s)
-print('  已修补 cpprest_find_boost.cmake 的 ANDROID 分支')
+print('  已修补 cpprest_find_boost.cmake：ANDROID 分支 + macro 均改为直接用传入路径')
 PYEOF
   rm -rf cpprest-build
   cmake -S "$DEPS/cpprestsdk/Release" -B cpprest-build -G Ninja \
