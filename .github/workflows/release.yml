@@ -62,7 +62,9 @@ jobs:
         run: |
           pip install --upgrade pip
           pip install "conan==2.*" ninja
-          conan profile detect
+          # 缓存的 ~/.conan2 可能已含 profiles/default，detect 非幂等会报
+          # "Profile already exists"，失败忽略即可（同 runner 主机检测结果一致）
+          conan profile detect || true
           sudo apt-get update
           sudo apt-get install -y ninja-build
 
