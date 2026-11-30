@@ -182,7 +182,7 @@ repl = ('  elseif(ANDROID)\n'
         '      add_library(cpprestsdk_boost_internal INTERFACE)\n'
         '      target_include_directories(cpprestsdk_boost_internal INTERFACE "${Boost_INCLUDE_DIR}")\n'
         '      target_link_libraries(cpprestsdk_boost_internal INTERFACE ${Boost_LIBRARIES})\n'
-        '    endif()\n')
+        '    endif()\n    return()\n')
 s = s[:start] + repl + s[end:]
 # 2) 替换 cpprestsdk_find_boost_android_package macro：去掉 find_package 调用
 macro_start = s.find('macro(cpprestsdk_find_boost_android_package)')
