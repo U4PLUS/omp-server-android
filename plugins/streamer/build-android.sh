@@ -30,7 +30,7 @@ cmake -S "$SRC" -B "$SRC/android-build" \
   -DTARGET_ARCH=arm64 \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   -DCMAKE_C_FLAGS="-DLINUX=1 -DHAVE_STDINT_H=1" \
-  -DCMAKE_CXX_FLAGS="-DLINUX=1 -DHAVE_STDINT_H=1 -DGLM_FORCE_PURE -D_LIBCPP_ENABLE_CXX17_REMOVED_UNARY_BINARY_FUNCTION -Wno-enum-constexpr-conversion -include $SRC/omp_android_fix.h"
+  -DCMAKE_CXX_FLAGS="-DLINUX=1 -DHAVE_STDINT_H=1 -DGLM_FORCE_PURE -D_LIBCPP_ENABLE_CXX17_REMOVED_UNARY_BINARY_FUNCTION -Wno-enum-constexpr-conversion -Wno-error=format -Wno-format -include $SRC/omp_android_fix.h"
 
 # SA-MP 插件基础设施（AddSAMPPlugin/AMXConfig）给插件主目标注入 -m32（32 位 x86
 # 遗留 flag）。arm64 下 clang 同时收到 --target=aarch64-linux-android26 与 -m32，
