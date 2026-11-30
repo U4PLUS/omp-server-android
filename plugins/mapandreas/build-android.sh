@@ -26,7 +26,7 @@ CLANGPP="${CLANGPP:-$CXX}"
 echo "=== 编译 MapAndreas (arm64) ===  clang++=$CLANGPP  SDK=$SDK"
 "$CLANGPP" -std=c++17 -fPIC -shared \
   -target aarch64-linux-android26 \
-  -DLINUX=1 -DHAVE_STDINT_H=1 -include alloca.h \
+  -DLINUX=1 -DHAVE_STDINT_H=1 -DHAVE_ENDIAN_H=1 -include alloca.h \
   -I "$SRC/src" -I "$SDK" -I "$SDK/amx" \
   "$SRC/src/MapAndreas.cpp" "$SRC/src/natives.cpp" "$SRC/src/plugin.cpp" \
   "$SDK/amxplugin.cpp" \

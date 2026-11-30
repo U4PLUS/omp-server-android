@@ -34,6 +34,7 @@ echo "=== 编译 FileManager (arm64) ===  clang++=$CLANGPP"
     -DLINUX \
     -DAARCH64 \
     -DHAVE_STDINT_H \
+    -DHAVE_ENDIAN_H \
     -DFILEMANAGER_VERSION='"1.4-arm64"' \
     -I"$SRC" \
     "$SRC/FileManager/filemanager.cpp" \
