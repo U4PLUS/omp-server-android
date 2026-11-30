@@ -97,14 +97,15 @@ fi
 
 # =============================================================================
 # 3) boost 1.78.0（静态：system/thread/chrono/filesystem/atomic/random/date_time/regex）
-#    在源目录内原地构建，产物落到 boost_1_78_0/stage/lib，头文件即 boost_1_78_0/boost。
+#    直接在 $DEPS/boost_1_78_0 原地构建，产物落到 $DEPS/boost_1_78_0/stage/lib，
+#    头文件即 $DEPS/boost_1_78_0/boost —— 与 pawn-requests CMakeLists 硬编码路径完全一致。
 # =============================================================================
 if [ ! -f "$DEPS/boost_1_78_0/stage/lib/libboost_system.a" ]; then
   log "构建 boost 1.78.0 (static, android arm64)"
   fetch "https://archives.boost.io/release/1.78.0/source/boost_1_78_0.tar.bz2" boost.tar.bz2
-  rm -rf boost_1_78_0 && tar xf boost.tar.bz2
+  rm -rf "$DEPS/boost_1_78_0" && mkdir -p "$DEPS" && tar -xf boost.tar.bz2 -C "$DEPS"
   (
-    cd boost_1_78_0
+    cd "$DEPS/boost_1_78_0"
     ./bootstrap.sh --with-toolset=clang >/dev/null
     cat > user-config.jam <<EOF
 using clang : android
