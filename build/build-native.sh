@@ -70,6 +70,7 @@ log "[1/4] 配置 open.mp 内核 + 组件 (CMake + Conan + NDK)"
 cmake -S "$OMP_SRC" -B "$BUILD_DIR/omp" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
   -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   -DANDROID_ABI=arm64-v8a \
   -DBUILD_SERVER=ON \
   -DBUILD_PAWN_COMPONENT=ON \
@@ -104,6 +105,7 @@ PAWN_CC_SRC="$OMP_SRC/lib/pawn/source/compiler"
 cmake -S "$PAWN_CC_SRC" -B "$BUILD_DIR/pawncc" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
   -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   -DANDROID_ABI=arm64-v8a
 
 log "[2/4] 编译 pawncc + libpawnc"
