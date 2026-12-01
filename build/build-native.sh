@@ -171,6 +171,14 @@ for pdir in "$PLUGINS_DIR"/*/; do
     -exec cp {} "$PLUGIN_OUT/" \; 2>/dev/null || true
 done
 
+# 如果 pawn-requests 依赖构建成功，把 libcpprest.so.2.10 拷到 bundle/cpprest/
+# 供 APK 打包时随 libc++_shared.so 一起放入 native libs
+if [ -n "${OMP_PLUGIN_DEPS:-}" ] && [ -f "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" ]; then
+  mkdir -p "$BUNDLE/cpprest"
+  cp "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" "$BUNDLE/cpprest/libcpprest.so.2.10"
+  echo "  已附带 libcpprest.so.2.10 (来自 pawn-requests 依赖构建)"
+fi
+
 # =============================================================================
 # [4/4] 运行时库与可选预编译件
 # =============================================================================
