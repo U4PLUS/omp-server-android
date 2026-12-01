@@ -28,7 +28,7 @@ cmake -S "$SRC" -B "$SRC/android-build" \
   -DANDROID_ABI=arm64-v8a \
   -DTARGET_ARCH=arm64 \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-  -DCMAKE_CXX_FLAGS="-Wno-error=format -Wno-format"
+  -DCMAKE_CXX_FLAGS="-Wno-error=format -Wno-format -D__BYTE_ORDER=__ORDER_LITTLE_ENDIAN__ -D__LITTLE_ENDIAN=__ORDER_LITTLE_ENDIAN__ -D__BIG_ENDIAN=__ORDER_BIG_ENDIAN__"
 
 # 与 streamer 相同的清理：SA-MP 插件基础设施可能注入 -m32（32 位 x86 遗留）和
 # -Werror=format，在 arm64 下会破坏链接 / 把无害警告升级为错误。configure 后
