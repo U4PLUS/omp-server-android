@@ -255,7 +255,9 @@ PYEOF
     -DOPENSSL_CRYPTO_LIBRARY="$DEPS/openssl/libcrypto.a" \
     -DZLIB_ROOT="$DEPS/zlib-install" \
     -DWEBSOCKETPP_INCLUDE_DIR="$DEPS/cpprestsdk/Release/libs/websocketpp" \
-    -DCMAKE_INSTALL_PREFIX="$DEPS/cpprestsdk-install"
+    -DCMAKE_INSTALL_PREFIX="$DEPS/cpprestsdk-install" \
+    -DCMAKE_CXX_FLAGS="-Wno-deprecated-declarations" \
+    -DCMAKE_C_FLAGS="-Wno-deprecated-declarations"
   cmake --build cpprest-build -j "$JOBS"
   cmake --install cpprest-build
 else
