@@ -41,7 +41,7 @@ mkdir -p "$DEPS" "$SRC_DIR"
 cd "$SRC_DIR"
 
 # ---- 下载工具 ----
-GH_MIRROR="https://ghfast.top"
+GH_MIRROR="https://ghfast.top/"
 fetch() { # fetch <url> <outfile>
   local url="$1" out="$2"
   [ -f "$out" ] && { log "已存在 $(basename "$out")，跳过下载"; return 0; }
