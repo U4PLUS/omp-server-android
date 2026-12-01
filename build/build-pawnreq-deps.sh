@@ -108,7 +108,8 @@ fi
 # =============================================================================
 if [ ! -f "$DEPS/boost_1_78_0/stage/lib/libboost_system.a" ]; then
   log "构建 boost 1.78.0 (static, android arm64)"
-  fetch "https://archives.boost.io/release/1.78.0/source/boost_1_78_0.tar.bz2" boost.tar.bz2
+  # boost 1.78 官方源 archives.boost.io 镜像不支持，改用 sourceforge（ghfast.top 支持）
+  fetch "https://sourceforge.net/projects/boost/files/boost/1.78.0/boost_1_78_0.tar.bz2" boost.tar.bz2
   rm -rf "$DEPS/boost_1_78_0" && mkdir -p "$DEPS" && tar -xf boost.tar.bz2 -C "$DEPS"
   (
     cd "$DEPS/boost_1_78_0"
