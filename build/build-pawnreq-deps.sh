@@ -257,7 +257,8 @@ PYEOF
     -DWEBSOCKETPP_INCLUDE_DIR="$DEPS/cpprestsdk/Release/libs/websocketpp" \
     -DCMAKE_INSTALL_PREFIX="$DEPS/cpprestsdk-install" \
     -DCMAKE_CXX_FLAGS="-Wno-deprecated-declarations -Wno-deprecated-builtins -Wno-enum-constexpr-conversion" \
-    -DCMAKE_C_FLAGS="-Wno-deprecated-declarations -Wno-deprecated-builtins -Wno-enum-constexpr-conversion"
+    -DCMAKE_C_FLAGS="-Wno-deprecated-declarations -Wno-deprecated-builtins -Wno-enum-constexpr-conversion" \
+    -DCMAKE_SHARED_LINKER_FLAGS="-llog"
   cmake --build cpprest-build -j "$JOBS"
   cmake --install cpprest-build
 else
