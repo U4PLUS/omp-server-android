@@ -81,6 +81,14 @@ jobs:
           path: components-bundle/
           retention-days: 7
 
+      - name: 上传 pawn-requests 依赖构建日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pawnreq-deps-log
+          path: build/native/pawnreq-deps.log
+          retention-days: 7
+
   apk:
     name: 打包 APK + 发布 Pre-Release
     runs-on: ubuntu-latest

@@ -85,7 +85,7 @@ fi
 # 2) openssl 3.0.13（静态，lib 放到 $DEPS/openssl 根目录，匹配 OPENSSL_LIB=$OPENSSL_ROOT）
 # =============================================================================
 if [ ! -f "$DEPS/openssl/libssl.a" ]; then
-  log "构建 openssl 3.0.13 (static, android-arm64)"
+  log "构建 openssl 3.0.13 (static, android-arm64) [第 2/4 步]"
   fetch "https://github.com/openssl/openssl/releases/download/openssl-3.0.13/openssl-3.0.13.tar.gz" openssl.tar.gz
   rm -rf openssl-3.0.13 && tar xf openssl.tar.gz
   (
@@ -97,7 +97,9 @@ if [ ! -f "$DEPS/openssl/libssl.a" ]; then
       no-shared no-tests no-async no-ui-console \
       --prefix="$DEPS/openssl-prefix" \
       -I"$SYSROOT/usr/include"
-    make -j "$JOBS"
+    log "OpenSSL configure 完成，开始编译 (jobs=2 避免内存不足)..."
+    make -j 2
+    log "OpenSSL 编译完成，安装..."
     make install_sw
   )
   # 把静态库与头文件摆到 CMakeLists 期望的位置
@@ -105,6 +107,7 @@ if [ ! -f "$DEPS/openssl/libssl.a" ]; then
   cp "$DEPS/openssl-prefix/lib/libssl.a" "$DEPS/openssl/libssl.a"
   cp "$DEPS/openssl-prefix/lib/libcrypto.a" "$DEPS/openssl/libcrypto.a"
   cp -r "$DEPS/openssl-prefix/include" "$DEPS/openssl/include"
+  log "OpenSSL 完成"
 else
   log "openssl 已完成，跳过"
 fi
@@ -115,13 +118,14 @@ fi
 #    头文件即 $DEPS/boost_1_78_0/boost —— 与 pawn-requests CMakeLists 硬编码路径完全一致。
 # =============================================================================
 if [ ! -f "$DEPS/boost_1_78_0/stage/lib/libboost_system.a" ]; then
-  log "构建 boost 1.78.0 (static, android arm64)"
+  log "构建 boost 1.78.0 (static, android arm64) [第 3/4 步]"
   # 官方归档 archives.boost.io 通过 ghfast.top 代理（稳定），sourceforge 作为备选
   fetch "https://archives.boost.io/release/1.78.0/source/boost_1_78_0.tar.bz2" boost.tar.bz2 \
     || fetch "https://sourceforge.net/projects/boost/files/boost/1.78.0/boost_1_78_0.tar.bz2/download" boost.tar.bz2
   rm -rf "$DEPS/boost_1_78_0" && mkdir -p "$DEPS" && tar -xf boost.tar.bz2 -C "$DEPS"
   (
     cd "$DEPS/boost_1_78_0"
+    log "Boost: bootstrap..."
     ./bootstrap.sh --with-toolset=clang >/dev/null
     cat > user-config.jam <<EOF
 using clang : android
@@ -130,6 +134,7 @@ using clang : android
     <linkflags>"--target=$TARGET_TRIPLE --sysroot=$SYSROOT"
   ;
 EOF
+    log "Boost: 编译 8 个必需库 (jobs=$JOBS)..."
     ./b2 -j "$JOBS" \
       --user-config=./user-config.jam \
       toolset=clang-android \
@@ -149,6 +154,7 @@ EOF
       [ -f "stage/lib/libboost_$l.a" ] || miss="$miss $l"
     done
     [ -z "$miss" ] || { echo "  boost 缺少必需库:$miss" >&2; exit 1; }
+    log "Boost 完成"
   )
 else
   log "boost 已完成，跳过"
@@ -159,7 +165,7 @@ fi
 #    clone 带子模块（Release/libs/websocketpp 头文件在 CMakeLists 里被引用）。
 # =============================================================================
 if [ ! -f "$DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" ]; then
-  log "构建 cpprestsdk 2.10.19 (shared)"
+  log "构建 cpprestsdk 2.10.19 (shared) [第 4/4 步]"
   if [ ! -d "$DEPS/cpprestsdk/.git" ]; then
     git clone --depth 1 --recurse-submodules --shallow-submodules \
       --branch v2.10.19 https://github.com/microsoft/cpprestsdk.git "$DEPS/cpprestsdk" \
@@ -254,6 +260,7 @@ open(p, 'w').write(s)
 print('  已修补 cpprest_find_openssl.cmake：ANDROID 分支改为直接用传入路径')
 PYEOF
   rm -rf cpprest-build
+  log "cpprestsdk: CMake configure..."
   cmake -S "$DEPS/cpprestsdk/Release" -B cpprest-build -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$OMP_TOOLCHAIN" \
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$API \
@@ -275,16 +282,20 @@ PYEOF
     -DCMAKE_CXX_FLAGS="-Wno-deprecated-declarations -Wno-deprecated-builtins -Wno-enum-constexpr-conversion" \
     -DCMAKE_C_FLAGS="-Wno-deprecated-declarations -Wno-deprecated-builtins -Wno-enum-constexpr-conversion" \
     -DCMAKE_SHARED_LINKER_FLAGS="-llog"
+  log "cpprestsdk: 编译 (jobs=$JOBS)..."
   cmake --build cpprest-build -j "$JOBS"
+  log "cpprestsdk: 安装..."
   cmake --install cpprest-build
   # cpprestsdk cmake 默认 SOVERSION=2.10 但安装时只生成 libcpprest.so
   # 手动创建 soname 软链接，满足 pawn-requests CMakeLists 的查找
   ln -sf libcpprest.so "$DEPS/cpprestsdk-install/lib/libcpprest.so.2.10"
+  log "cpprestsdk 完成"
 else
   log "cpprestsdk 已完成，跳过"
 fi
 
 # ---- 校验关键产物 ----
+log "校验所有依赖产物..."
 for f in \
   "$DEPS/zlib-install/lib/libz.a" \
   "$DEPS/openssl/libssl.a" "$DEPS/openssl/libcrypto.a" \
