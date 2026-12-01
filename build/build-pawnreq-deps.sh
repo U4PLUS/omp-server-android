@@ -41,9 +41,15 @@ mkdir -p "$DEPS" "$SRC_DIR"
 cd "$SRC_DIR"
 
 # ---- 下载工具 ----
+GH_MIRROR="https://ghfast.top"
 fetch() { # fetch <url> <outfile>
   local url="$1" out="$2"
   [ -f "$out" ] && { log "已存在 $(basename "$out")，跳过下载"; return 0; }
+  # GitHub 直连不稳，走镜像
+  case "$url" in
+    https://github.com/*) url="$GH_MIRROR$url" ;;
+    https://archives.boost.io/*) url="$GH_MIRROR$url" ;;
+  esac
   log "下载 $url"
   curl -fL --retry 3 -o "$out" "$url" || fail "下载失败: $url"
 }
