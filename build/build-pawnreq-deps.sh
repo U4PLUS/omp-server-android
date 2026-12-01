@@ -43,15 +43,23 @@ cd "$SRC_DIR"
 # ---- 下载工具 ----
 GH_MIRROR="https://ghfast.top/"
 fetch() { # fetch <url> <outfile>
-  local url="$1" out="$2"
+  local url="$1" out="$2" attempt=1 max_attempts=5
   [ -f "$out" ] && { log "已存在 $(basename "$out")，跳过下载"; return 0; }
   # GitHub 直连不稳，走镜像
   case "$url" in
     https://github.com/*) url="$GH_MIRROR$url" ;;
     https://archives.boost.io/*) url="$GH_MIRROR$url" ;;
+    https://sourceforge.net/*) url="https://sourceforge.net$url" ;;
   esac
-  log "下载 $url"
-  curl -fL --retry 3 -o "$out" "$url" || fail "下载失败: $url"
+  while [ $attempt -le $max_attempts ]; do
+    log "下载 $url (尝试 $attempt/$max_attempts)"
+    if curl -fL --retry 2 --retry-delay 5 -o "$out" "$url"; then
+      return 0
+    fi
+    attempt=$((attempt + 1))
+    sleep 3
+  done
+  fail "下载失败 ($max_attempts 次尝试): $url"
 }
 
 # =============================================================================
@@ -108,8 +116,9 @@ fi
 # =============================================================================
 if [ ! -f "$DEPS/boost_1_78_0/stage/lib/libboost_system.a" ]; then
   log "构建 boost 1.78.0 (static, android arm64)"
-  # boost 1.78 官方源 sourceforge SSL 不稳，改用 GitHub boostorg release（ghfast.top 支持）
-  fetch "https://github.com/boostorg/boost/releases/download/boost-1.78.0/boost_1_78_0.tar.bz2" boost.tar.bz2
+  # 官方归档 archives.boost.io 通过 ghfast.top 代理（稳定），sourceforge 作为备选
+  fetch "https://archives.boost.io/release/1.78.0/source/boost_1_78_0.tar.bz2" boost.tar.bz2 \
+    || fetch "https://sourceforge.net/projects/boost/files/boost/1.78.0/boost_1_78_0.tar.bz2/download" boost.tar.bz2
   rm -rf "$DEPS/boost_1_78_0" && mkdir -p "$DEPS" && tar -xf boost.tar.bz2 -C "$DEPS"
   (
     cd "$DEPS/boost_1_78_0"
