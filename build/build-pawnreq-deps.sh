@@ -261,6 +261,9 @@ PYEOF
     -DCMAKE_SHARED_LINKER_FLAGS="-llog"
   cmake --build cpprest-build -j "$JOBS"
   cmake --install cpprest-build
+  # cpprestsdk cmake 默认 SOVERSION=2.10 但安装时只生成 libcpprest.so
+  # 手动创建 soname 软链接，满足 pawn-requests CMakeLists 的查找
+  ln -sf libcpprest.so "$DEPS/cpprestsdk-install/lib/libcpprest.so.2.10"
 else
   log "cpprestsdk 已完成，跳过"
 fi
