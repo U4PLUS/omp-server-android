@@ -59,15 +59,16 @@ fetch() { # fetch <url> <outfile>
     attempt=$((attempt + 1))
     sleep 3
   done
-  fail "下载失败 ($max_attempts 次尝试): $url"
+  return 1
 }
 
 # =============================================================================
 # 1) zlib 1.3.1（静态）
 # =============================================================================
 if [ ! -f "$DEPS/zlib-install/lib/libz.a" ]; then
-  log "构建 zlib 1.3.1 (static)"
-  fetch "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz" zlib.tar.gz
+  log "构建 zlib 1.3.1 (static) [第 1/4 步]"
+  fetch "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz" zlib.tar.gz \
+    || fail "zlib 下载失败"
   rm -rf zlib-1.3.1 && tar xf zlib.tar.gz
   cmake -S zlib-1.3.1 -B zlib-build -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$OMP_TOOLCHAIN" \
@@ -77,6 +78,7 @@ if [ ! -f "$DEPS/zlib-install/lib/libz.a" ]; then
     -DZLIB_BUILD_EXAMPLES=OFF
   cmake --build zlib-build -j "$JOBS"
   cmake --install zlib-build
+  log "zlib 完成"
 else
   log "zlib 已完成，跳过"
 fi
@@ -86,7 +88,8 @@ fi
 # =============================================================================
 if [ ! -f "$DEPS/openssl/libssl.a" ]; then
   log "构建 openssl 3.0.13 (static, android-arm64) [第 2/4 步]"
-  fetch "https://github.com/openssl/openssl/releases/download/openssl-3.0.13/openssl-3.0.13.tar.gz" openssl.tar.gz
+  fetch "https://github.com/openssl/openssl/releases/download/openssl-3.0.13/openssl-3.0.13.tar.gz" openssl.tar.gz \
+    || fail "openssl 下载失败"
   rm -rf openssl-3.0.13 && tar xf openssl.tar.gz
   (
     cd openssl-3.0.13
@@ -120,8 +123,11 @@ fi
 if [ ! -f "$DEPS/boost_1_78_0/stage/lib/libboost_system.a" ]; then
   log "构建 boost 1.78.0 (static, android arm64) [第 3/4 步]"
   # 官方归档 archives.boost.io 通过 ghfast.top 代理（稳定），sourceforge 作为备选
-  fetch "https://archives.boost.io/release/1.78.0/source/boost_1_78_0.tar.bz2" boost.tar.bz2 \
-    || fetch "https://sourceforge.net/projects/boost/files/boost/1.78.0/boost_1_78_0.tar.bz2/download" boost.tar.bz2
+  if ! fetch "https://archives.boost.io/release/1.78.0/source/boost_1_78_0.tar.bz2" boost.tar.bz2; then
+    log "archives.boost.io 失败，尝试 sourceforge..."
+    fetch "https://sourceforge.net/projects/boost/files/boost/1.78.0/boost_1_78_0.tar.bz2/download" boost.tar.bz2 \
+      || fail "boost 下载失败 (archives.boost.io + sourceforge 均不可用)"
+  fi
   rm -rf "$DEPS/boost_1_78_0" && mkdir -p "$DEPS" && tar -xf boost.tar.bz2 -C "$DEPS"
   (
     cd "$DEPS/boost_1_78_0"
