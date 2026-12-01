@@ -213,6 +213,29 @@ if macro_start != -1:
 open(p, 'w').write(s)
 print('  已修补 cpprest_find_boost.cmake：ANDROID 分支 + macro 均改为直接用传入路径并创建内部目标')
 PYEOF
+
+  # 同理补丁 cpprest_find_openssl.cmake：ANDROID 分支硬编码 x86/armeabi-v7a 路径
+  python3 - "$DEPS/cpprestsdk/Release/cmake/cpprest_find_openssl.cmake" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+start = s.find('  elseif(ANDROID)')
+end = s.find('  else()')
+assert start != -1 and end != -1 and start < end, '未找到 ANDROID 分支标记'
+repl = ('  elseif(ANDROID)\n'
+        '    # 直接使用命令行传入的 OPENSSL_ROOT_DIR / OPENSSL_INCLUDE_DIR / OPENSSL_SSL_LIBRARY / OPENSSL_CRYPTO_LIBRARY\n'
+        '    set(OPENSSL_INCLUDE_DIR "${OPENSSL_INCLUDE_DIR}" CACHE INTERNAL "")\n'
+        '    set(OPENSSL_LIBRARIES\n'
+        '      "${OPENSSL_CRYPTO_LIBRARY}"\n'
+        '      "${OPENSSL_SSL_LIBRARY}"\n'
+        '      CACHE INTERNAL ""\n'
+        '    )\n'
+        '    set(_SSL_LEAK_SUPPRESS_AVAILABLE ON CACHE INTERNAL "")\n'
+        '    return()\n')
+s = s[:start] + repl + s[end:]
+open(p, 'w').write(s)
+print('  已修补 cpprest_find_openssl.cmake：ANDROID 分支改为直接用传入路径')
+PYEOF
   rm -rf cpprest-build
   cmake -S "$DEPS/cpprestsdk/Release" -B cpprest-build -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$OMP_TOOLCHAIN" \
