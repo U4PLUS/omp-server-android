@@ -469,18 +469,20 @@ class McpTools(private val host: McpHost) {
         return false
     }
 
-    private fun elfArch(f: File): String = try {
-        val head = ByteArray(20)
-        f.inputStream().use { it.read(head) }
-        if (head.size < 20 || head[0] != 0x7f.toByte() || head[1] != 'E'.code.toByte()) return "not-elf"
-        when ((head[18].toInt() and 0xff) or ((head[19].toInt() and 0xff) shl 8)) {
-            0xB7 -> "arm64"
-            0x28 -> "arm32"
-            0x3E -> "x86_64"
-            0x03 -> "x86"
-            else -> "unknown"
-        }
-    } catch (e: Exception) { "error" }
+    private fun elfArch(f: File): String {
+        return try {
+            val head = ByteArray(20)
+            f.inputStream().use { it.read(head) }
+            if (head.size < 20 || head[0] != 0x7f.toByte() || head[1] != 'E'.code.toByte()) return "not-elf"
+            when ((head[18].toInt() and 0xff) or ((head[19].toInt() and 0xff) shl 8)) {
+                0xB7 -> "arm64"
+                0x28 -> "arm32"
+                0x3E -> "x86_64"
+                0x03 -> "x86"
+                else -> "unknown"
+            }
+        } catch (e: Exception) { "error" }
+    }
 
     /** 从文件尾部读取，避免把超大日志整个读进内存。 */
     private fun tailLines(f: File, maxLines: Int): List<String> {
