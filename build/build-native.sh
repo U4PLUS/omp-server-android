@@ -172,9 +172,6 @@ for pdir in "$PLUGINS_DIR"/*/; do
   mkdir -p "$pout"
   find "$pdir" -maxdepth 3 -name '*.so' -newermt '-10 minutes' \
     -exec cp {} "$pout/" \; 2>/dev/null || true
-  # 同时也复制一份到核心 bundle 的 components/（兼容旧 APK 打包逻辑）
-  find "$pdir" -maxdepth 3 -name '*.so' -newermt '-10 minutes' \
-    -exec cp {} "$CORE_COMPONENTS/" \; 2>/dev/null || true
   echo "    已打包: $pout/  ($(ls "$pout" 2>/dev/null | wc -l) 个文件)"
 done
 

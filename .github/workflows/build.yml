@@ -158,7 +158,7 @@ jobs:
           unzip -q kotlinc.zip -d build/
           echo "KOTLINC_HOME=$GITHUB_WORKSPACE/build/kotlinc" >> "$GITHUB_ENV"
 
-      - name: 打包 APK (包含所有插件)
+      - name: 打包 APK (仅核心组件，插件不入包)
         run: |
           chmod +x build/build-apk.sh
           ./build/build-apk.sh
@@ -180,9 +180,9 @@ jobs:
           make_latest: false
           body: |
             自动构建（push 到 `${{ github.ref_name }}` 触发）。commit: `${{ github.sha }}`
-            - `omp-server-android.apk` — 完整成品（含 FRPC、pawncc、全部组件+插件）
-            - `components-bundle-core.zip` — 核心包
-            - `plugin-<name>.zip` — 各插件单独包
+            - `omp-server-android.apk` — 核心成品（内核、pawncc、内置组件、依赖库；不含第三方插件）
+            - `components-bundle-core.zip` — 服务端核心包（server/ + libs/ + pawn-tools/）
+            - `plugin-<name>.zip` — 各插件单独包（需要时自行安装，不混入 APK）
           files: |
             android-app/build/omp-server-android.apk
             components-bundle-core.zip

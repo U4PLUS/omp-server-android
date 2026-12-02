@@ -13,8 +13,10 @@
 #   JAVA_HOME                         JDK 17+（d8/apksigner/keytool 需要）
 #
 # 用法：
-#   ./build/build-apk.sh                        # 使用本地/已下载的 components-bundle
-#   ./build/build-apk.sh --release-url=<url>    # bundle 缺失时从指定地址下载
+#   ./build/build-apk.sh                          # 仅核心组件（不含第三方插件）
+#   ./build/build-apk.sh --plugins=streamer,sscanf # 额外内置指定插件
+#   ./build/build-apk.sh --plugins=all            # 内置全部可用插件
+#   ./build/build-apk.sh --release-url=<url>      # bundle 缺失时从指定地址下载
 # =============================================================================
 set -euo pipefail
 
@@ -24,7 +26,7 @@ B="$APP/build"
 BUNDLE_DIR="$ROOT/components-bundle"
 
 RELEASE_URL=""
-PLUGINS_TO_INCLUDE=""  # 逗号分隔的插件名列表，空=全部
+PLUGINS_TO_INCLUDE=""  # 逗号分隔的插件名列表，空=不含任何插件
 for arg in "$@"; do
   case "$arg" in
     --release-url=*) RELEASE_URL="${arg#*=}" ;;
@@ -67,9 +69,14 @@ if [ ! -f "$BUNDLE_DIR/server/omp-server" ]; then
   curl -fL --retry 3 -o "$ROOT/components-bundle-core.zip" "$CORE_URL"
   rm -rf "$BUNDLE_DIR"
   unzip -q -o "$ROOT/components-bundle-core.zip" -d "$ROOT"
-  # 下载插件包（如果本地没有 plugins/ 目录）
-  if [ ! -d "$BUNDLE_DIR/plugins" ]; then
-    for plugin in filemanager mapandreas sscanf sampvoice streamer requests; do
+  # 下载插件包（仅在明确请求插件时；核心 APK 不需要插件）
+  if [ -n "$PLUGINS_TO_INCLUDE" ] && [ ! -d "$BUNDLE_DIR/plugins" ]; then
+    if [ "$PLUGINS_TO_INCLUDE" = "all" ]; then
+      PLUGIN_DL="filemanager mapandreas sscanf sampvoice streamer requests"
+    else
+      PLUGIN_DL="$(echo "$PLUGINS_TO_INCLUDE" | tr ',' ' ')"
+    fi
+    for plugin in $PLUGIN_DL; do
       PLUGIN_URL="${BASE_URL}/plugin-${plugin}.zip"
       echo "  下载插件包: $PLUGIN_URL"
       curl -fL --retry 3 -o "$ROOT/plugin-${plugin}.zip" "$PLUGIN_URL" 2>/dev/null \
@@ -96,17 +103,16 @@ for f in "$APP/assets/server/components/"*.so; do
 done
 
 # ---- [1b] 可选插件：按 --plugins 参数或 PLUGINS 环境变量选择 ----
-if [ -d "$PLUGINS_DIR" ]; then
-  if [ -n "$PLUGINS_TO_INCLUDE" ]; then
-    IFS=',' read -ra PLUGIN_LIST <<< "$PLUGINS_TO_INCLUDE"
-  else
-    # 默认包含所有可用插件
+if [ -n "$PLUGINS_TO_INCLUDE" ] && [ -d "$PLUGINS_DIR" ]; then
+  if [ "$PLUGINS_TO_INCLUDE" = "all" ]; then
     PLUGIN_LIST=()
     for p in "$PLUGINS_DIR"/*/; do
       [ -d "$p" ] && PLUGIN_LIST+=("$(basename "$p")")
     done
+  else
+    IFS=',' read -ra PLUGIN_LIST <<< "$PLUGINS_TO_INCLUDE"
   fi
-  log "[1b] 复制选定插件到 assets: ${PLUGIN_LIST[*]:-(无)}"
+  log "[1b] 复制选定插件到 assets: ${PLUGIN_LIST[*]}"
   for pname in "${PLUGIN_LIST[@]}"; do
     pdir="$PLUGINS_DIR/$pname"
     if [ -d "$pdir" ]; then
@@ -118,6 +124,8 @@ if [ -d "$PLUGINS_DIR" ]; then
       done
     fi
   done
+else
+  log "[1b] 未指定 --plugins，APK 仅含核心组件（插件请单独安装）"
 fi
 
 # ---- [1c] native lib ----
