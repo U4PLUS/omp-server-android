@@ -370,7 +370,7 @@ class OmpServerService : Service() {
     private fun startFrpc() {
         manualStop = false
         try {
-            if (frpcProc?.isAlive == true) { log("FRP already running."); return }
+            if (frpcRunning()) { frpcOn = true; writeFrpcState(); log("FRP already running."); return }
             val cfg = frpcConfig()
             val dir = frpcDir()
             log("=== FRP start ===")
@@ -434,11 +434,16 @@ class OmpServerService : Service() {
     }
 
     private fun frpcRunning(): Boolean {
-        // 持久状态 + 实际 pidof 双查
-        try {
-            val pid = sh("pidof frpc").trim().toLongOrNull() ?: 0L
-            return pid > 0
-        } catch (e: Exception) { return false }
+        // 进程名是 libfrpc.so（从 nativeLibraryDir 执行），pidof frpc 匹配不到，
+        // 因此直接扫 /proc/*/cmdline 判断。
+        if (frpcProc?.isAlive == true) return true
+        return try {
+            File("/proc").listFiles()?.any { d ->
+                val name = d.name
+                if (name.isEmpty() || name[0] !in '0'..'9') return@any false
+                try { File(d, "cmdline").readBytes().toString(Charsets.UTF_8).contains("libfrpc.so") } catch (e: Exception) { false }
+            } ?: false
+        } catch (e: Exception) { false }
     }
 
     private fun writeFrpcState() {
