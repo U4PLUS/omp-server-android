@@ -927,7 +927,7 @@ class MainActivity : Activity() {
         val bg: Drawable = when (style) {
             ButtonStyle.FILLED -> rippleBg(onAccent(), rounded(accentC(), 999), rounded(Color.WHITE, 999))
             ButtonStyle.TONAL -> rippleBg(onSecondaryContainer(), rounded(secondaryContainer(), 999), rounded(Color.WHITE, 999))
-            ButtonStyle.OUTLINED -> rippleBg(accentC(), rounded(Color.TRANSPARENT, 999, 1, outlineC()), rounded(Color.WHITE, 999))
+            ButtonStyle.OUTLINED -> rippleBg(accentC(), rounded(Color.TRANSPARENT, 999, 1f, outlineC()), rounded(Color.WHITE, 999))
             ButtonStyle.TEXT -> rippleBg(accentC(), rounded(Color.TRANSPARENT, 999), rounded(Color.WHITE, 999))
         }
         val b = LinearLayout(this).apply {
@@ -974,10 +974,17 @@ class MainActivity : Activity() {
                 background = rippleBg(onSecondaryContainer(), rounded(secondaryContainer(), 999), rounded(Color.WHITE, 999))
             } else {
                 setTextColor(dimC())
-                background = rippleBg(accentC(), rounded(Color.TRANSPARENT, 999, 1, outlineC()), rounded(Color.WHITE, 999))
+                background = rippleBg(accentC(), rounded(Color.TRANSPARENT, 999, 1f, outlineC()), rounded(Color.WHITE, 999))
             }
             isClickable = true
             setOnClickListener { onClick() }
+        }
+
+    private fun card(color: Int, radiusDp: Int, paddingDp: Int = 0): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(color, radiusDp)
+            setPadding(dp(paddingDp), dp(paddingDp), dp(paddingDp), dp(paddingDp))
         }
 
     private fun sectionCard(title: String?, block: LinearLayout.() -> Unit): LinearLayout {
