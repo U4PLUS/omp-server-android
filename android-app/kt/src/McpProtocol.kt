@@ -30,7 +30,7 @@ Guidelines:
 - Call `server_status` first to learn whether the server is running, its port, gamemode and last error.
 - `server_start` / `server_stop` / `server_restart` are destructive and require "confirm": true.
 - File tools are sandboxed to the server directory; paths are relative to it (e.g. "config.json", "gamemodes/test.pwn").
-- `fs_write`, `fs_delete`, `fs_move`, `fs_mkdir`, `config_set`, `config_restore`, `pawn_compile` and `frp_control` also require "confirm": true.
+- `fs_write`, `fs_upload` (base64 chunks), `fs_delete`, `fs_move`, `fs_mkdir`, `config_set`, `config_restore`, `pawn_compile` and `frp_control` also require "confirm": true.
 - `logs_tail` reads the server console log; use `grep` / `level` to narrow results.
 - `fs_read` returns at most `limit` lines (default 500); use `offset` to page through large files.
 - `config_set` automatically backs up config.json before writing; `config_restore` reverts to a backup.

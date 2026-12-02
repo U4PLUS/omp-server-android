@@ -92,7 +92,7 @@ App 内置 MCP（Model Context Protocol）服务端，局域网内的 AI 客户�
 - 鉴权：`Authorization: Bearer <token>`（兼容 `X-API-Key`）；`GET /health` 免鉴权，可用于连通性探测
 - 工具（20 个）：
   - 只读：`server_status`、`logs_tail`、`fs_list`、`fs_read`、`fs_stat`、`fs_search`、`plugins_list`、`config_get`、`frp_status`
-  - 需 `confirm: true`：`server_start` / `server_stop` / `server_restart`、`fs_write`、`fs_delete`、`fs_move`、`fs_mkdir`、`pawn_compile`、`config_set`、`config_restore`、`frp_control`
+  - 需 `confirm: true`：`server_start` / `server_stop` / `server_restart`、`fs_write`、`fs_upload`（base64 分块，用于上传 .so/.zip 二进制）、`fs_delete`、`fs_move`、`fs_mkdir`、`pawn_compile`、`config_set`、`config_restore`、`frp_control`
 - 安全：所有路径限制在 `server/` 目录内；密钥 32 字节强随机，仅手动轮换；同一 IP 连续 5 次鉴权失败封禁 5 分钟；请求体上限 32MB
 - `config_set` 写入前自动备份 `config.json.bak.<时间戳>`（保留最近 5 份），`config_restore` 可回滚
 - 修改 `config.json` / 插件后需重启服务器生效

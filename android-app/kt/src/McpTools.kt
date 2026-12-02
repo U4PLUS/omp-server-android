@@ -1,5 +1,6 @@
 package com.openmp.app
 
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -306,6 +307,37 @@ class McpTools(private val host: McpHost) {
             f.parentFile?.mkdirs()
             f.writeText(content)
             JSONObject().put("path", rel(f)).put("bytes", f.length()).put("ok", true).toString(2)
+        }
+
+        tool("fs_upload",
+            "Write a binary file from base64 chunks inside the server root. " +
+                "offset=0 creates/truncates the file; later chunks continue at the returned nextOffset. " +
+                "Destructive: requires confirm=true.",
+            schema(mapOf(
+                "path" to prop("string", "File path relative to server root."),
+                "content" to prop("string", "Base64-encoded chunk."),
+                "offset" to prop("integer", "Byte offset to write at. 0 creates/truncates. Default 0."),
+                "confirm" to confirmProp()
+            ), listOf("path", "content", "confirm")), dangerous = true) { a ->
+            val f = resolve(a.optString("path", ""))
+            if (f.isDirectory) throw ToolError("Path is a directory: ${rel(f)}")
+            val bytes = try {
+                Base64.decode(a.optString("content", ""), Base64.DEFAULT)
+            } catch (e: Exception) {
+                throw ToolError("Invalid base64 content: ${e.message}")
+            }
+            f.parentFile?.mkdirs()
+            val offset = a.optLong("offset", 0L)
+            if (offset < 0) throw ToolError("offset must be >= 0")
+            RandomAccessFile(f, "rw").use { raf ->
+                raf.seek(offset)
+                raf.write(bytes)
+            }
+            JSONObject().put("path", rel(f))
+                .put("bytesWritten", bytes.size)
+                .put("size", f.length())
+                .put("nextOffset", offset + bytes.size)
+                .toString(2)
         }
 
         tool("fs_delete",
