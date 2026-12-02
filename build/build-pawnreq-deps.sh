@@ -292,6 +292,18 @@ PYEOF
   cmake --build cpprest-build -j "$JOBS"
   log "cpprestsdk: 安装..."
   cmake --install cpprest-build
+  # 关键瘦身：boost/openssl 静态库自带 -g 调试信息，全部被链进 libcpprest.so，
+  # 未 strip 时约 76MB（其中 ~64MB 是 .debug_*/.symtab），strip 后约 9.8MB。
+  # 只删调试符号，保留 .dynsym，requests.so 仍可正常链接。
+  STRIP_BIN="$TC/bin/llvm-strip"
+  [ -x "$STRIP_BIN" ] || STRIP_BIN="$(command -v llvm-strip || true)"
+  if [ -n "$STRIP_BIN" ]; then
+    for f in "$DEPS/cpprestsdk-install/lib/libcpprest.so" "$DEPS/cpprestsdk-install/lib/libcpprest.so.2.10"; do
+      [ -f "$f" ] && "$STRIP_BIN" --strip-unneeded "$f" && log "已 strip $(basename "$f"): $(du -h "$f" | cut -f1)"
+    done
+  else
+    log "警告: 未找到 llvm-strip，libcpprest 将保留调试符号"
+  fi
   # cpprestsdk cmake 默认 SOVERSION=2.10 但安装时只生成 libcpprest.so
   # 手动创建 soname 软链接，满足 pawn-requests CMakeLists 的查找
   ln -sf libcpprest.so "$DEPS/cpprestsdk-install/lib/libcpprest.so.2.10"

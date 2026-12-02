@@ -137,7 +137,11 @@ cp "$SRC/omp-server" "$APP/lib/arm64-v8a/libompserver.so"
 [ -f "$PAWNTOOLS/libpawnc.so" ] && cp "$PAWNTOOLS/libpawnc.so" "$APP/lib/arm64-v8a/libpawnc.so" || true
 "$BT/llvm-strip" "$APP/lib/arm64-v8a/libpawncc.so" 2>/dev/null || true
 # 从 libs/ 目录复制运行时库
-[ -f "$LIBS_DIR/libcpprest.so.2.10" ] && cp "$LIBS_DIR/libcpprest.so.2.10" "$APP/lib/arm64-v8a/" || true
+if [ -f "$LIBS_DIR/libcpprest.so.2.10" ]; then
+  cp "$LIBS_DIR/libcpprest.so.2.10" "$APP/lib/arm64-v8a/"
+  # 兜底 strip：即使 bundle 里的库未瘦身，也不让调试符号进入 APK
+  "$BT/llvm-strip" --strip-unneeded "$APP/lib/arm64-v8a/libcpprest.so.2.10" 2>/dev/null || true
+fi
 [ -f "$LIBS_DIR/libc++_shared.so" ] && cp "$LIBS_DIR/libc++_shared.so" "$APP/lib/arm64-v8a/" || true
 [ -f "$LIBS_DIR/frpc" ] && cp "$LIBS_DIR/frpc" "$APP/lib/arm64-v8a/libfrpc.so" || true
 
