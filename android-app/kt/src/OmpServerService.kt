@@ -66,7 +66,17 @@ class OmpServerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> { stopServer(); log("Stopped by user."); stopSelf(); return START_NOT_STICKY }
+            ACTION_STOP -> {
+                stopServer()
+                log("Stopped by user.")
+                // MCP / FTP 独立于 omp-server：只要它们还开着，就保持前台服务运行
+                val keep = mcpPrefs().getBoolean("mcp_enabled", false) || ftpServer != null
+                if (!keep) stopSelf()
+                else if (mcpServer?.running == true) {
+                    try { startForeground(1, buildNotification("MCP: http://${localIp()}:$mcpPort/mcp")) } catch (e: Exception) {}
+                }
+                return START_STICKY
+            }
             ACTION_RESTART -> { stopServer(); thread { startServer() }; return START_STICKY }
             ACTION_FRPC_START -> { startForeground(1, buildNotification("FRP starting...")); thread { startFrpc() }; return START_STICKY }
             ACTION_FRPC_STOP -> { stopFrpc(); log("FRP stopped by user."); return START_STICKY }
