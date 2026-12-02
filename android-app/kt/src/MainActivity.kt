@@ -2,13 +2,15 @@ package com.openmp.app
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.PorterDuff
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -16,19 +18,24 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.EditText
-import java.nio.charset.Charset
-import java.util.Locale
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import java.io.File
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.io.RandomAccessFile
+import java.nio.charset.Charset
+import java.util.Locale
 
+/**
+ * Material 3 风格主界面（纯 framework 实现，不依赖 AndroidX）：
+ * - 动态浅色 / 深色色板
+ * - 顶部 App Bar + 状态胶囊
+ * - 底部导航（图标 + 药丸选中态）
+ * - 圆角卡片、Filled / Tonal / Outlined 按钮、Chips、现代输入框
+ */
 class MainActivity : Activity() {
     companion object {
         @Volatile var darkOverride = "auto"
@@ -37,8 +44,6 @@ class MainActivity : Activity() {
         private const val REQ_IMPORT_FRP = 1003
         @Volatile var userLang: String? = null
 
-
-
         private const val ACTION_START = "com.openmp.app.START"
         private const val ACTION_STOP = "com.openmp.app.STOP"
         private const val ACTION_RESTART = "com.openmp.app.RESTART"
@@ -46,7 +51,7 @@ class MainActivity : Activity() {
         private const val ACTION_FRPC_STOP = "com.openmp.app.FRPC_STOP"
     }
 
-    // ---------- 深色模式（跟随系统） ----------
+    // ---------- Material 3 设计令牌 ----------
     private fun isDark(): Boolean = when (darkOverride) {
         "light" -> false
         "dark" -> true
@@ -55,15 +60,22 @@ class MainActivity : Activity() {
     }
 
     private fun col(l: String, d: String): Int = Color.parseColor(if (isDark()) d else l)
-    private fun bgC(): Int = col("#FAFAFA", "#121212")
-    private fun textC(): Int = col("#212121", "#E0E0E0")
-    private fun dimC(): Int = col("#757575", "#9E9E9E")
-    private fun accentC(): Int = col("#1976D2", "#90CAF9")
-    private fun dividerC(): Int = col("#E0E0E0", "#333333")
-    private fun redC(): Int = col("#C62828", "#EF9A9A")
-    private fun greenC(): Int = col("#2E7D32", "#81C784")
-    private fun surfaceC(): Int = col("#FFFFFF", "#1E1E1E")
-    private fun onAccent(): Int = if (isDark()) Color.parseColor("#121212") else Color.WHITE
+
+    private fun bgC(): Int = col("#FEF7FF", "#141218")                 // surface
+    private fun surfaceC(): Int = col("#FEF7FF", "#141218")
+    private fun containerC(): Int = col("#F3EDF7", "#211F26")          // surface container
+    private fun containerHighC(): Int = col("#ECE6F0", "#2B2930")      // surface container high
+    private fun textC(): Int = col("#1D1B20", "#E6E0E9")               // on surface
+    private fun dimC(): Int = col("#49454F", "#CAC4D0")                // on surface variant
+    private fun accentC(): Int = col("#6750A4", "#D0BCFF")             // primary
+    private fun onAccent(): Int = col("#FFFFFF", "#381E72")            // on primary
+    private fun secondaryContainer(): Int = col("#E8DEF8", "#4A4458")
+    private fun onSecondaryContainer(): Int = col("#1D192B", "#E8DEF8")
+    private fun outlineC(): Int = col("#79747E", "#938F99")
+    private fun outlineVariant(): Int = col("#CAC4D0", "#49454F")
+    private fun redC(): Int = col("#B3261E", "#F2B8B5")
+    private fun greenC(): Int = col("#146C2E", "#6DD58C")
+    private fun amberC(): Int = col("#8A5100", "#FFB74D")
 
     private val prefs get() = getSharedPreferences("omp", Context.MODE_PRIVATE)
     private lateinit var serverDir: File
@@ -71,7 +83,12 @@ class MainActivity : Activity() {
     private lateinit var pendingUploadDir: File
     private lateinit var root: LinearLayout
     private lateinit var pageBox: LinearLayout
-    private lateinit var navButtons: MutableList<Button>
+    private lateinit var navItems: MutableList<Triple<ImageView, TextView, LinearLayout>>
+    private lateinit var topTitle: TextView
+    private lateinit var topSubtitle: TextView
+    private lateinit var topChip: LinearLayout
+    private lateinit var topChipDot: View
+    private lateinit var topChipText: TextView
     private var currentPage = 0
     private var stateText: TextView? = null
     private var portText: TextView? = null
@@ -123,9 +140,9 @@ class MainActivity : Activity() {
                 val dv = window.decorView
                 val flags = dv.systemUiVisibility
                 dv.systemUiVisibility = if (isDark()) {
-                    flags and android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                    flags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
                 } else {
-                    flags or android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                    flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
                 }
             } catch (e: Exception) {}
             uiLog("nav post")
@@ -139,32 +156,17 @@ class MainActivity : Activity() {
             logFile = File(getExternalFilesDir(null), "app_log.txt")
             serverLogFile = File(getExternalFilesDir(null), "server_log.txt")
 
-            root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bgC()) }
+            root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(bgC())
+            }
+            root.addView(buildTopBar())
             pageBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
             }
             root.addView(pageBox)
-            navButtons = mutableListOf()
-            root.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setBackgroundColor(surfaceC())
-                setElevation(dp(6).toFloat())
-                val tabs = arrayOf(L.t("tab_server"), L.t("tab_files"), L.t("tab_log"), L.t("tab_settings"))
-                for ((i, name) in tabs.withIndex()) {
-                    val b = Button(this@MainActivity)
-                    b.text = name
-                    b.isAllCaps = false
-                    b.textSize = 13f
-                    b.typeface = Typeface.DEFAULT_BOLD
-                    b.setBackgroundColor(surfaceC())
-                    b.setTextColor(dimC())
-                    b.layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
-                    b.setOnClickListener { showPage(i) }
-                    addView(b)
-                    navButtons.add(b)
-                }
-            })
+            root.addView(buildBottomNav())
             setContentView(root)
             uiLog("showpage0 pre")
             showPage(0)
@@ -204,113 +206,222 @@ class MainActivity : Activity() {
         } catch (e: Exception) {}
     }
 
+    // ---------- 顶部 App Bar ----------
+    private fun buildTopBar(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(14), dp(16), dp(10))
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        topTitle = tv("open.mp", 24f, textC(), true)
+        topSubtitle = tv("open.mp Server · Android", 12f, dimC())
+        col.addView(topTitle)
+        col.addView(topSubtitle)
+        bar.addView(col)
+
+        topChip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(7), dp(14), dp(7))
+            background = rippleBg(onSecondaryContainer(), rounded(secondaryContainer(), 999), rounded(Color.WHITE, 999))
+            isClickable = true
+            setOnClickListener { if (currentPage != 0) showPage(0) }
+        }
+        topChipDot = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(7) }
+            background = rounded(dimC(), 999)
+        }
+        topChipText = tv("—", 12f, onSecondaryContainer(), true)
+        topChip.addView(topChipDot)
+        topChip.addView(topChipText)
+        bar.addView(topChip)
+        return bar
+    }
+
+    // ---------- 底部导航 ----------
+    private fun buildBottomNav(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(containerC())
+            setPadding(dp(6), dp(8), dp(6), dp(10))
+            elevation = dp(3).toFloat()
+        }
+        navItems = mutableListOf()
+        val items = listOf(
+            Triple("ic_server", L.t("tab_server"), 0),
+            Triple("ic_folder", L.t("tab_files"), 1),
+            Triple("ic_log", L.t("tab_log"), 2),
+            Triple("ic_settings", L.t("tab_settings"), 3)
+        )
+        for ((iconName, label, idx) in items) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f)
+                isClickable = true
+                setOnClickListener { showPage(idx) }
+            }
+            val pill = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(58), dp(30))
+                background = rounded(Color.TRANSPARENT, 999)
+            }
+            val iconView = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(21), dp(21))
+                setImageDrawable(loadIcon(iconName))
+                setColorFilter(dimC(), PorterDuff.Mode.SRC_IN)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            pill.addView(iconView)
+            val labelView = tv(label, 11f, dimC()).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(3), 0, 0)
+            }
+            item.addView(pill)
+            item.addView(labelView)
+            bar.addView(item)
+            navItems.add(Triple(iconView, labelView, pill))
+        }
+        return bar
+    }
+
     private fun showPage(i: Int) {
         currentPage = i
         pageBox.removeAllViews()
-        when (i) {
-            0 -> { uiLog("build page server"); pageBox.addView(buildServerPage()); uiLog("done page server") }
-            1 -> { uiLog("build page files"); pageBox.addView(buildFilesPage()); uiLog("done page files") }
-            2 -> { uiLog("build page log"); pageBox.addView(buildLogPage()); uiLog("done page log") }
-            3 -> { uiLog("build page settings"); pageBox.addView(buildSettingsPage()); uiLog("done page settings") }
+        val titles = arrayOf(L.t("tab_server"), L.t("tab_files"), L.t("tab_log"), L.t("tab_settings"))
+        topTitle.text = titles.getOrElse(i) { "" }
+        val page: View = when (i) {
+            0 -> { uiLog("build page server"); buildServerPage().also { uiLog("done page server") } }
+            1 -> { uiLog("build page files"); buildFilesPage().also { uiLog("done page files") } }
+            2 -> { uiLog("build page log"); buildLogPage().also { uiLog("done page log") } }
+            else -> { uiLog("build page settings"); buildSettingsPage().also { uiLog("done page settings") } }
         }
+        pageBox.addView(page, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
         if (i == 0) scrollBottom(serverLogScroll)
-        for ((j, b) in navButtons.withIndex()) {
-            b.setTextColor(if (j == i) accentC() else dimC())
+        for ((j, item) in navItems.withIndex()) {
+            val on = j == i
+            item.third.background = rounded(if (on) secondaryContainer() else Color.TRANSPARENT, 999)
+            item.first.setColorFilter(if (on) onSecondaryContainer() else dimC(), PorterDuff.Mode.SRC_IN)
+            item.second.setTextColor(if (on) onSecondaryContainer() else dimC())
+            item.second.typeface = if (on) Typeface.create("sans-serif-medium", Typeface.NORMAL) else Typeface.DEFAULT
         }
     }
 
     // ---------- 服务器页 ----------
     private fun buildServerPage(): LinearLayout {
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val pad = dp(20)
-        uiLog("sp pad " + pad)
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(4), dp(16), dp(6))
+        }
 
-        // 右上角 FRP 标志按钮行
-        page.addView(LinearLayout(this).apply {
+        // 状态 Hero 卡
+        val statusCard = card(containerHighC(), 28, 18).apply {
+            layoutParams = lp(marginBottom = 10)
+        }
+        val statusRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            setPadding(pad, dp(8), pad, 0)
-            frpStatusText = tv(L.t("frp_title"), 11f, dimC())
-            frpStatusText!!.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            addView(frpStatusText!!)
-            addView(button(L.t("frp_title")) { showFrpDialog() }.apply {
-                layoutParams = LinearLayout.LayoutParams(dp(96), dp(38))
-            })
-        })
-        uiLog("sp frp-row-done")
-
-        page.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val statusCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp(32), pad, dp(24))
-            uiLog("sp tv1")
-            stateText = tv("--", 26f, textC(), true)
-            addView(stateText!!)
-            portText = tv("", 13f, dimC())
-            addView(portText!!)
-            pidText = tv("", 13f, dimC())
-            addView(pidText!!)
-            uptimeText = tv("", 13f, dimC())
-            addView(uptimeText!!)
-            gmText = tv("", 13f, dimC())
-            addView(gmText!!)
-            errText = tv("", 13f, redC())
-            addView(errText!!)
-        })
-        uiLog("sp state-done")
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        stateText = tv("--", 30f, textC(), true)
+        gmText = tv("", 13f, dimC()).apply { setPadding(0, dp(2), 0, 0) }
+        statusCol.addView(stateText)
+        statusCol.addView(gmText)
+        statusRow.addView(statusCol)
+        val badge = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            setImageDrawable(loadIcon("ic_server"))
+            setColorFilter(accentC(), PorterDuff.Mode.SRC_IN)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = rounded(secondaryContainer(), 999)
+        }
+        statusRow.addView(badge)
+        statusCard.addView(statusRow)
+        errText = tv("", 12f, redC()).apply { setPadding(0, dp(8), 0, 0) }
+        statusCard.addView(errText)
+        page.addView(statusCard)
 
-        uiLog("bt a")
-        val btl = LinearLayout(this)
-        btl.orientation = LinearLayout.HORIZONTAL
-        btl.setPadding(pad, 0, pad, dp(8))
-        val lp2 = LinearLayout.LayoutParams(0, dp(46), 1f)
-        lp2.marginEnd = dp(8)
-        uiLog("bt b")
-        val start = Button(this)
-        start.text = L.t("btn_start")
-        start.isAllCaps = false
-        start.textSize = 13f
-        start.setBackgroundColor(accentC())
-        start.setTextColor(onAccent())
-        start.setOnClickListener { send(ACTION_START) }
-        start.layoutParams = lp2
-        btl.addView(start)
-        uiLog("bt c")
-        val stop = Button(this)
-        stop.text = L.t("btn_stop")
-        stop.isAllCaps = false
-        stop.textSize = 13f
-        stop.setBackgroundColor(accentC())
-        stop.setTextColor(onAccent())
-        stop.setOnClickListener { send(ACTION_STOP) }
-        stop.layoutParams = lp2
-        btl.addView(stop)
-        uiLog("bt d")
-        val restart = Button(this)
-        restart.text = L.t("btn_restart")
-        restart.isAllCaps = false
-        restart.textSize = 13f
-        restart.setBackgroundColor(accentC())
-        restart.setTextColor(onAccent())
-        restart.setOnClickListener { send(ACTION_RESTART) }
-        restart.layoutParams = lp2
-        btl.addView(restart)
-        uiLog("bt e")
-        page.addView(btl)
-        uiLog("sp buttons-done")
+        // 指标卡
+        val statsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = lp(marginBottom = 10)
+        }
+        val (pc, pv) = statCard(L.t("state_port")); portText = pv
+        val (idc, iv) = statCard(L.t("state_pid")); pidText = iv
+        val (uc, uv) = statCard(L.t("state_uptime")); uptimeText = uv
+        pc.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+        idc.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+        uc.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        statsRow.addView(pc); statsRow.addView(idc); statsRow.addView(uc)
+        page.addView(statsRow)
 
-        page.addView(sectionDivider())
-        page.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp(12), pad, dp(4))
-            addView(tv(L.t("state_servelog"), 11f, dimC(), true))
+        // 操作按钮
+        val btns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = lp(marginBottom = 10)
+        }
+        val start = actionButton(L.t("btn_start"), ButtonStyle.FILLED, "ic_play") { send(ACTION_START) }
+        start.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) }
+        val stop = actionButton(L.t("btn_stop"), ButtonStyle.TONAL, "ic_stop") { send(ACTION_STOP) }
+        stop.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) }
+        val restart = actionButton(L.t("btn_restart"), ButtonStyle.OUTLINED, "ic_restart") { send(ACTION_RESTART) }
+        restart.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+        btns.addView(start); btns.addView(stop); btns.addView(restart)
+        page.addView(btns)
+
+        // FRP 卡片
+        val frpCard = card(containerC(), 20, 14).apply { layoutParams = lp(marginBottom = 10) }
+        val frpRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val frpIcon = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(10) }
+            setImageDrawable(loadIcon("ic_cloud"))
+            setColorFilter(dimC(), PorterDuff.Mode.SRC_IN)
+        }
+        frpRow.addView(frpIcon)
+        frpStatusText = tv(L.t("frp_title"), 13f, dimC(), true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        frpRow.addView(frpStatusText)
+        frpRow.addView(actionButton(L.t("manage"), ButtonStyle.TEXT) { showFrpDialog() })
+        frpCard.addView(frpRow)
+        page.addView(frpCard)
+
+        // 服务器日志卡
+        val logCard = card(containerC(), 24, 0).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val logHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(6), dp(8), dp(4))
+        }
+        logHeader.addView(tv(L.t("state_servelog"), 13f, textC(), true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
+        logHeader.addView(iconButton("ic_copy", dimC()) {
+            copyText(serverLogView?.text?.toString() ?: "")
+        })
+        logCard.addView(logHeader)
+        logCard.addView(divider())
         serverLogView = TextView(this).apply {
             setTextColor(textC())
             textSize = 11f
             typeface = Typeface.MONOSPACE
             setTextIsSelectable(true)
             gravity = Gravity.TOP or Gravity.START
-            setPadding(dp(16), dp(4), dp(16), dp(12))
+            setPadding(dp(16), dp(8), dp(16), dp(12))
             text = ""
         }
         val sls = ScrollView(this)
@@ -318,28 +429,54 @@ class MainActivity : Activity() {
         sls.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         attachAutoFollow(sls, serverLogView!!)
         serverLogScroll = sls
-        page.addView(sls)
-        uiLog("sp done")
+        logCard.addView(sls)
+        page.addView(logCard)
         return page
+    }
+
+    private fun statCard(label: String): Pair<LinearLayout, TextView> {
+        val c = card(containerC(), 18, 12)
+        c.addView(tv(label, 11f, dimC()).apply { letterSpacing = 0.06f })
+        val v = tv("--", 18f, textC(), true).apply { setPadding(0, dp(4), 0, 0); isSingleLine = true }
+        c.addView(v)
+        return c to v
     }
 
     // ---------- 文件页 ----------
     private fun buildFilesPage(): LinearLayout {
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        pathText = tv("/", 12f, accentC(), true)
-        pathText!!.setPadding(dp(20), dp(16), dp(20), dp(4))
-        page.addView(pathText)
 
-        page.addView(LinearLayout(this).apply {
+        val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(20), 0, dp(20), 0)
-            val lp = LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(8) }
-            addView(button(L.t("btn_upload")) {
-                pendingUploadDir = fileCurrentDir
-                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }, REQ_OPEN)
-            }.apply { layoutParams = lp })
-            addView(button(L.t("btn_parent")) { goParent() }.apply { layoutParams = lp })
-        })
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(2), dp(8), dp(4))
+        }
+        pathText = tv("/", 12f, accentC(), true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+        }
+        bar.addView(pathText)
+        bar.addView(iconButton("ic_refresh", accentC()) { listFiles() })
+        page.addView(bar)
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(16), 0, dp(16), dp(8))
+        }
+        val up = actionButton(L.t("btn_upload"), ButtonStyle.TONAL, "ic_upload") {
+            pendingUploadDir = fileCurrentDir
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
+            }, REQ_OPEN)
+        }
+        up.layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) }
+        val parent = actionButton(L.t("btn_parent"), ButtonStyle.OUTLINED, "ic_parent") { goParent() }
+        parent.layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+        actions.addView(up)
+        actions.addView(parent)
+        page.addView(actions)
+        page.addView(divider())
 
         val scroll = ScrollView(this)
         fileListBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -358,31 +495,40 @@ class MainActivity : Activity() {
             { it.name.lowercase(Locale.US) }
         )) ?: emptyList()
         if (files.isEmpty()) {
-            box.addView(tv(L.t("empty_files"), 13f, dimC()).apply { setPadding(dp(20), dp(16), dp(20), dp(8)) })
+            box.addView(tv(L.t("empty_files"), 13f, dimC()).apply { setPadding(dp(20), dp(20), dp(20), dp(8)) })
             return
         }
         for ((k, f) in files.withIndex()) {
-            if (k > 0) box.addView(sectionDivider())
-            box.addView(LinearLayout(this).apply {
+            if (k > 0) box.addView(divider().apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { marginStart = dp(52) }
+            })
+            val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(20), dp(12), dp(20), dp(12))
-                val icon = if (f.isDirectory) "▸ " else "  "
-                val meta = if (f.isDirectory) "dir" else "${f.length()} B"
-                val nameView = tv(icon + f.name + "\n" + meta, 13f, if (f.isDirectory) accentC() else textC())
-                nameView.typeface = Typeface.DEFAULT
-                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                nameView.layoutParams = lp
-                nameView.setOnClickListener {
+                isClickable = true
+                setPadding(dp(16), dp(10), dp(6), dp(10))
+                background = rippleBg(accentC(), rounded(Color.TRANSPARENT, 0))
+                setOnClickListener {
                     if (f.isDirectory) { fileCurrentDir = f; listFiles() }
-                    else if (f.name.endsWith(".json") || f.name.endsWith(".txt") || f.name.endsWith(".log") || f.name.endsWith(".cfg") || f.name.endsWith(".conf")) showFileEditor(f)
+                    else if (f.name.endsWith(".json") || f.name.endsWith(".txt") || f.name.endsWith(".log") ||
+                        f.name.endsWith(".cfg") || f.name.endsWith(".conf")) showFileEditor(f)
                 }
-                addView(nameView)
-                val more = button("⋯")
-                more.layoutParams = LinearLayout.LayoutParams(dp(44), dp(36))
-                more.setOnClickListener { showFileActions(f) }
-                addView(more)
-            })
+            }
+            val fi = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+                setImageDrawable(loadIcon(if (f.isDirectory) "ic_folder" else "ic_file"))
+                setColorFilter(if (f.isDirectory) accentC() else dimC(), PorterDuff.Mode.SRC_IN)
+            }
+            row.addView(fi)
+            val txt = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(14) }
+            }
+            txt.addView(tv(f.name, 14f, textC()).apply { isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE })
+            txt.addView(tv(if (f.isDirectory) L.t("dir_folder") else "${f.length()} B", 11f, dimC()))
+            row.addView(txt)
+            row.addView(iconButton("ic_more", dimC()) { showFileActions(f) })
+            box.addView(row)
         }
     }
 
@@ -431,7 +577,7 @@ class MainActivity : Activity() {
                     .setMessage(finalMsg)
                     .setNeutralButton(L.t("copy")) { _, _ ->
                         try {
-                            (getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                            (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
                                 .setPrimaryClip(android.content.ClipData.newPlainText("pawncc", finalMsg))
                             android.widget.Toast.makeText(this, L.t("copied"), android.widget.Toast.LENGTH_SHORT).show()
                         } catch (t: Throwable) {}
@@ -468,7 +614,7 @@ class MainActivity : Activity() {
         input.setTextColor(textC())
         input.setTextSize(13f)
         input.typeface = Typeface.MONOSPACE
-        input.setBackgroundColor(surfaceC())
+        input.setBackgroundColor(containerHighC())
         input.setText(text)
         input.setSelection(0)
         val box = LinearLayout(this).apply {
@@ -491,7 +637,7 @@ class MainActivity : Activity() {
             }
             .setNegativeButton(L.t("cancel"), null)
             .create()
-        try { dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(surfaceC())) } catch (e: Exception) {}
+        try { dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(containerC())) } catch (e: Exception) {}
         dlg.show()
     }
 
@@ -523,7 +669,25 @@ class MainActivity : Activity() {
 
     // ---------- 日志页 ----------
     private fun buildLogPage(): LinearLayout {
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(2), dp(16), dp(10))
+        }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, 0, dp(2))
+        }
+        head.addView(tv(L.t("tab_log"), 13f, textC(), true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        head.addView(iconButton("ic_copy", dimC()) { copyText(logView?.text?.toString() ?: "") })
+        head.addView(iconButton("ic_refresh", dimC()) { pullLog() })
+        page.addView(head)
+
+        val card = card(containerC(), 24, 0).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
         logView = TextView(this).apply {
             setTextColor(textC())
             textSize = 12f
@@ -537,7 +701,8 @@ class MainActivity : Activity() {
         scroll.addView(logView)
         scroll.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         attachAutoFollow(scroll, logView!!)
-        page.addView(scroll)
+        card.addView(scroll)
+        page.addView(card)
         return page
     }
 
@@ -598,188 +763,312 @@ class MainActivity : Activity() {
     // ---------- 设置页 ----------
     private fun buildSettingsPage(): LinearLayout {
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val pad = dp(20)
-
-        page.addView(LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp(16), pad, dp(8))
-            addView(tv(L.t("set_language"), 11f, dimC(), true))
-            addView(LinearLayout(this@MainActivity).apply {
+            setPadding(dp(16), dp(2), dp(16), dp(24))
+        }
+
+        // 外观
+        content.addView(sectionCard(L.t("set_language")) {
+            val row = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(0, dp(8), 0, 0)
-                val lp = LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(8) }
-                addView(button(L.t("lang_zh")) { setLanguage("zh") }.apply { layoutParams = lp })
-                addView(button(L.t("lang_en")) { setLanguage("en") }.apply { layoutParams = lp })
+                setPadding(0, dp(4), 0, 0)
+            }
+            row.addView(chip(L.t("lang_zh"), L.lang == "zh") { setLanguage("zh") }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(8) }
             })
-        })
-        page.addView(sectionDivider())
-
-        page.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp(12), pad, dp(8))
-            addView(tv(L.t("set_darkmode"), 11f, dimC(), true))
-            addView(LinearLayout(this@MainActivity).apply {
+            row.addView(chip(L.t("lang_en"), L.lang == "en") { setLanguage("en") }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+            })
+            addView(row)
+            addView(divider().apply { setPadding(0, 0, 0, 0); layoutParams = lp(marginTop = 14, marginBottom = 6) })
+            addView(tv(L.t("set_darkmode"), 13f, dimC(), true))
+            val dm = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(0, dp(8), 0, 0)
-                val lp = LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(8) }
-                for ((key, label) in listOf(
-                    "auto" to L.t("set_dark_auto"),
-                    "light" to L.t("set_dark_light"),
-                    "dark" to L.t("set_dark_dark")
-                )) {
-                    addView(button(label) {
-                        prefs.edit().putString("dark_mode", key).apply()
-                        recreate()
-                    }.apply { layoutParams = lp })
-                }
-            })
+                setPadding(0, dp(6), 0, 0)
+            }
+            val modes = listOf(
+                "auto" to L.t("set_dark_auto"),
+                "light" to L.t("set_dark_light"),
+                "dark" to L.t("set_dark_dark")
+            )
+            for ((idx, m) in modes.withIndex()) {
+                dm.addView(chip(m.second, darkOverride == m.first) {
+                    prefs.edit().putString("dark_mode", m.first).apply()
+                    recreate()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { if (idx < 2) marginEnd = dp(8) }
+                })
+            }
+            addView(dm)
         })
-        page.addView(sectionDivider())
 
-        page.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp(12), pad, dp(8))
-            addView(tv(L.t("set_ftp"), 11f, dimC(), true))
-            addView(LinearLayout(this@MainActivity).apply {
+        // FTP
+        content.addView(sectionCard(L.t("set_ftp")) {
+            addView(switchRow(L.t("set_ftp_switch"), null, prefs.getBoolean("ftp_enabled", true)) { on ->
+                prefs.edit().putBoolean("ftp_enabled", on).apply()
+                // 立即生效：开→自动启动 FTP，关→停止 FTP（无需重启服务器）
+                try { send(OmpServerService.ACTION_FTP_TOGGLE) } catch (e: Exception) {}
+            })
+
+            val portRow = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(8), 0, 0)
-                val lbl = tv(L.t("set_ftp_switch"), 14f, textC())
-                lbl.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                addView(lbl)
-                val sw = Switch(this@MainActivity)
-                sw.isChecked = prefs.getBoolean("ftp_enabled", true)
-                sw.setOnCheckedChangeListener { _, on ->
-                    prefs.edit().putBoolean("ftp_enabled", on).apply()
-                    // 立即生效：开→自动启动 FTP，关→停止 FTP（无需重启服务器）
-                    try { send(OmpServerService.ACTION_FTP_TOGGLE) } catch (e: Exception) {}
-                }
-                addView(sw)
+                setPadding(0, dp(10), 0, 0)
+            }
+            portRow.addView(tv(L.t("set_ftp_port"), 14f, textC()).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(12), 0, 0)
-                val lbl = tv(L.t("set_ftp_port"), 14f, textC())
-                lbl.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                addView(lbl)
-                val portInput = EditText(this@MainActivity).apply { setBackgroundColor(surfaceC()) }
-                portInput.inputType = InputType.TYPE_CLASS_NUMBER
-                portInput.setText(prefs.getInt("ftp_port", 2122).toString())
-                portInput.setTextColor(textC())
-                val plp = LinearLayout.LayoutParams(dp(120), dp(42))
-                portInput.layoutParams = plp
-                addView(portInput)
-                val save = button(L.t("save"))
-                save.layoutParams = LinearLayout.LayoutParams(dp(64), dp(42))
-                save.setOnClickListener {
-                    val v = portInput.text.toString().toIntOrNull() ?: 2122
-                    prefs.edit().putInt("ftp_port", v).apply()
-                    AlertDialog.Builder(this@MainActivity)
-                        .setMessage(L.t("set_ftp_saved") + " $v (${L.t("set_ftp_restart")})")
-                        .setPositiveButton("OK", null).show()
-                }
-                addView(save)
-            })
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(12), 0, 0)
-                val lbl = tv(L.t("set_ftp_account"), 14f, textC())
-                lbl.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                addView(lbl)
-                val userInput = EditText(this@MainActivity).apply { setBackgroundColor(surfaceC()) }
-                userInput.setText(prefs.getString("ftp_user", ""))
-                userInput.hint = L.t("set_ftp_user_hint")
-                userInput.setTextColor(textC())
-                userInput.layoutParams = LinearLayout.LayoutParams(dp(96), dp(42))
-                addView(userInput)
-                val passInput = EditText(this@MainActivity).apply { setBackgroundColor(surfaceC()) }
-                passInput.setText(prefs.getString("ftp_pass", ""))
-                passInput.hint = L.t("set_ftp_pass_hint")
-                passInput.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                passInput.setTextColor(textC())
-                passInput.layoutParams = LinearLayout.LayoutParams(dp(96), dp(42))
-                addView(passInput)
-                val saveAcct = button(L.t("save"))
-                saveAcct.layoutParams = LinearLayout.LayoutParams(dp(56), dp(42))
-                saveAcct.setOnClickListener {
-                    val u = userInput.text.toString().trim()
-                    val p = passInput.text.toString()
-                    prefs.edit().putString("ftp_user", u).putString("ftp_pass", p).apply()
-                    AlertDialog.Builder(this@MainActivity)
-                        .setMessage(L.t("set_ftp_saved_acct") + " (${L.t("set_ftp_restart")})")
-                        .setPositiveButton("OK", null).show()
-                }
-                addView(saveAcct)
-            })
-            addView(tv(L.t("set_ftp_note"), 11f, dimC()).apply { setPadding(0, dp(8), 0, 0) })
-        })
-        page.addView(sectionDivider())
+            val portInput = textField(prefs.getInt("ftp_port", 2122).toString(), numeric = true).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(96), dp(46)).apply { marginEnd = dp(8) }
+            }
+            portRow.addView(portInput)
+            portRow.addView(actionButton(L.t("save"), ButtonStyle.FILLED) {
+                val v = portInput.text.toString().toIntOrNull() ?: 2122
+                prefs.edit().putInt("ftp_port", v).apply()
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage(L.t("set_ftp_saved") + " $v (${L.t("set_ftp_restart")})")
+                    .setPositiveButton("OK", null).show()
+            }.apply { layoutParams = LinearLayout.LayoutParams(dp(76), dp(46)) })
+            addView(portRow)
 
-        page.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp(12), pad, dp(8))
-            addView(tv(L.t("set_auto_restart"), 11f, dimC(), true))
-            addView(LinearLayout(this@MainActivity).apply {
+            val acctRow = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(8), 0, 0)
-                val lbl = tv(L.t("set_auto_restart_desc"), 14f, textC())
-                lbl.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                addView(lbl)
-                val sw = Switch(this@MainActivity)
-                sw.isChecked = prefs.getBoolean("auto_restart", false)
-                sw.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("auto_restart", on).apply() }
-                addView(sw)
+                setPadding(0, dp(10), 0, 0)
+            }
+            acctRow.addView(tv(L.t("set_ftp_account"), 14f, textC()).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
-            addView(tv(L.t("set_auto_restart_note"), 11f, dimC()).apply { setPadding(0, dp(8), 0, 0) })
+            val userInput = textField(prefs.getString("ftp_user", "") ?: "", hint = L.t("set_ftp_user_hint")).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) }
+            }
+            val passInput = textField(prefs.getString("ftp_pass", "") ?: "", hint = L.t("set_ftp_pass_hint"), password = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) }
+            }
+            acctRow.addView(userInput)
+            acctRow.addView(passInput)
+            acctRow.addView(actionButton(L.t("save"), ButtonStyle.TONAL) {
+                val u = userInput.text.toString().trim()
+                val p = passInput.text.toString()
+                prefs.edit().putString("ftp_user", u).putString("ftp_pass", p).apply()
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage(L.t("set_ftp_saved_acct") + " (${L.t("set_ftp_restart")})")
+                    .setPositiveButton("OK", null).show()
+            }.apply { layoutParams = LinearLayout.LayoutParams(dp(76), dp(46)) })
+            addView(acctRow)
+            addView(tv(L.t("set_ftp_note"), 11f, dimC()).apply { setPadding(0, dp(10), 0, 0) })
         })
-        page.addView(sectionDivider())
 
-        page.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp(12), pad, dp(12))
-            addView(tv(L.t("set_keeplive"), 11f, dimC(), true))
-            val pm = getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+        // 运行
+        content.addView(sectionCard(L.t("set_auto_restart")) {
+            addView(switchRow(L.t("set_auto_restart_desc"), null, prefs.getBoolean("auto_restart", false)) { on ->
+                prefs.edit().putBoolean("auto_restart", on).apply()
+            })
+            addView(tv(L.t("set_auto_restart_note"), 11f, dimC()).apply { setPadding(0, dp(6), 0, 0) })
+            addView(divider().apply { layoutParams = lp(marginTop = 14, marginBottom = 12) })
+            addView(tv(L.t("set_keeplive"), 13f, dimC(), true))
+            val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
             val inWl = pm.isIgnoringBatteryOptimizations(packageName)
-            addView(tv(L.t("set_keeplive_status") + " : " + (if (inWl) L.t("set_keeplive_yes") else L.t("set_keeplive_no")), 13f, if (inWl) greenC() else redC()).apply { setPadding(0, dp(6), 0, 0) })
+            addView(tv(L.t("set_keeplive_status") + " : " + (if (inWl) L.t("set_keeplive_yes") else L.t("set_keeplive_no")),
+                13f, if (inWl) greenC() else redC()).apply { setPadding(0, dp(6), 0, 0) })
             if (!inWl) {
-                addView(button(L.t("set_keeplive_btn")) {
+                addView(actionButton(L.t("set_keeplive_btn"), ButtonStyle.OUTLINED) {
                     try {
                         startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                             android.net.Uri.parse("package:" + packageName)))
                     } catch (e: Exception) {
                         try { AlertDialog.Builder(this@MainActivity).setMessage("" + e).setPositiveButton("OK", null).show() } catch (e2: Exception) {}
                     }
-                }.apply { layoutParams = LinearLayout.LayoutParams(dp(220), dp(44)) })
+                }.apply {
+                    layoutParams = lp(dp(200), dp(44), marginTop = 12)
+                })
             }
         })
-        page.addView(sectionDivider())
 
-        // ---------- FRP 内网穿透 ----------
-        page.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp(12), pad, dp(8))
-            addView(tv(L.t("frp_title"), 11f, dimC(), true))
-            addView(LinearLayout(this@MainActivity).apply {
+        // FRP
+        content.addView(sectionCard(L.t("frp_title")) {
+            val row = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(0, dp(8), 0, 0)
-                val lp = LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) }
-                addView(button(L.t("frp_import")) { importFrpConfig() }.apply { layoutParams = lp })
-                addView(button(L.t("frp_edit_config")) { showFrpEdit() }.apply { layoutParams = lp })
+                setPadding(0, dp(2), 0, 0)
+            }
+            row.addView(actionButton(L.t("frp_import"), ButtonStyle.TONAL, "ic_download") { importFrpConfig() }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) }
             })
-            addView(tv(L.t("frp_config_hint"), 11f, dimC()).apply { setPadding(0, dp(8), 0, 0) })
+            row.addView(actionButton(L.t("frp_edit_config"), ButtonStyle.OUTLINED, "ic_edit") { showFrpEdit() }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+            })
+            addView(row)
+            addView(tv(L.t("frp_config_hint"), 11f, dimC()).apply { setPadding(0, dp(10), 0, 0) })
         })
-        page.addView(sectionDivider())
 
-        page.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp(12), pad, dp(12))
-            addView(tv("open.mp Server v2.0", 12f, dimC()))
-            addView(tv(L.t("set_about"), 11f, dimC()))
+        // 关于
+        content.addView(sectionCard(null) {
+            addView(tv("open.mp Server v2.0", 14f, textC(), true))
+            addView(tv(L.t("set_about"), 11f, dimC()).apply { setPadding(0, dp(4), 0, 0) })
         })
+
+        val scroll = ScrollView(this)
+        scroll.addView(content)
+        scroll.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        page.addView(scroll)
         return page
+    }
+
+    // ---------- UI 组件 ----------
+    private enum class ButtonStyle { FILLED, TONAL, OUTLINED, TEXT }
+
+    private fun actionButton(text: String, style: ButtonStyle, iconName: String? = null, onClick: () -> Unit): LinearLayout {
+        val fg = when (style) {
+            ButtonStyle.FILLED -> onAccent()
+            ButtonStyle.TONAL -> onSecondaryContainer()
+            ButtonStyle.OUTLINED, ButtonStyle.TEXT -> accentC()
+        }
+        val bg: Drawable = when (style) {
+            ButtonStyle.FILLED -> rippleBg(onAccent(), rounded(accentC(), 999), rounded(Color.WHITE, 999))
+            ButtonStyle.TONAL -> rippleBg(onSecondaryContainer(), rounded(secondaryContainer(), 999), rounded(Color.WHITE, 999))
+            ButtonStyle.OUTLINED -> rippleBg(accentC(), rounded(Color.TRANSPARENT, 999, 1, outlineC()), rounded(Color.WHITE, 999))
+            ButtonStyle.TEXT -> rippleBg(accentC(), rounded(Color.TRANSPARENT, 999), rounded(Color.WHITE, 999))
+        }
+        val b = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setBackground(bg)
+            setPadding(dp(if (style == ButtonStyle.TEXT) 14 else 18), 0, dp(if (style == ButtonStyle.TEXT) 14 else 18), 0)
+            setOnClickListener { onClick() }
+        }
+        if (iconName != null) {
+            val iv = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(8) }
+                setImageDrawable(loadIcon(iconName))
+                setColorFilter(fg, PorterDuff.Mode.SRC_IN)
+            }
+            b.addView(iv)
+        }
+        b.addView(tv(text, 14f, fg).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
+        return b
+    }
+
+    private fun iconButton(name: String, tint: Int, onClick: () -> Unit): ImageView =
+        ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            setImageDrawable(loadIcon(name))
+            setColorFilter(tint, PorterDuff.Mode.SRC_IN)
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = rippleBg(tint, rounded(Color.TRANSPARENT, 999), rounded(Color.WHITE, 999))
+            setOnClickListener { onClick() }
+        }
+
+    private fun chip(text: String, selected: Boolean, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            this.text = text
+            textSize = 13f
+            gravity = Gravity.CENTER
+            isSingleLine = true
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            if (selected) {
+                setTextColor(onSecondaryContainer())
+                background = rippleBg(onSecondaryContainer(), rounded(secondaryContainer(), 999), rounded(Color.WHITE, 999))
+            } else {
+                setTextColor(dimC())
+                background = rippleBg(accentC(), rounded(Color.TRANSPARENT, 999, 1, outlineC()), rounded(Color.WHITE, 999))
+            }
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+
+    private fun sectionCard(title: String?, block: LinearLayout.() -> Unit): LinearLayout {
+        val c = card(containerC(), 24, 16).apply {
+            layoutParams = lp(marginBottom = 12)
+        }
+        if (title != null) {
+            c.addView(tv(title, 13f, accentC(), true).apply {
+                letterSpacing = 0.08f
+                setPadding(0, 0, 0, dp(10))
+            })
+        }
+        c.block()
+        return c
+    }
+
+    private fun switchRow(label: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        col.addView(tv(label, 15f, textC()))
+        if (subtitle != null) col.addView(tv(subtitle, 12f, dimC()))
+        row.addView(col)
+        val sw = Switch(this).apply {
+            isChecked = checked
+            setOnCheckedChangeListener { _, on -> onChange(on) }
+        }
+        row.addView(sw)
+        return row
+    }
+
+    private fun textField(value: String, hint: String = "", password: Boolean = false, numeric: Boolean = false): EditText =
+        EditText(this).apply {
+            setText(value)
+            this.hint = hint
+            textSize = 14f
+            setTextColor(textC())
+            setHintTextColor(dimC())
+            background = rounded(containerHighC(), 12)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            isSingleLine = true
+            inputType = when {
+                numeric -> InputType.TYPE_CLASS_NUMBER
+                password -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                else -> InputType.TYPE_CLASS_TEXT
+            }
+        }
+
+    private fun rounded(color: Int, radiusDp: Int, strokeDp: Float = 0f, strokeColor: Int = Color.TRANSPARENT): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(color)
+            if (strokeDp > 0f) setStroke(dp(1), strokeColor)
+        }
+
+    private fun rippleBg(color: Int, content: Drawable, mask: Drawable? = null): RippleDrawable =
+        RippleDrawable(
+            ColorStateList.valueOf(Color.argb(48, Color.red(color), Color.green(color), Color.blue(color))),
+            content, mask
+        )
+
+    private fun loadIcon(name: String): Drawable? = try {
+        resources.getDrawable(resources.getIdentifier(name, "drawable", packageName), null)
+    } catch (e: Exception) { null }
+
+    private fun divider(): View = View(this).apply {
+        setBackgroundColor(outlineVariant())
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+    }
+
+    private fun lp(w: Int = LinearLayout.LayoutParams.MATCH_PARENT, h: Int = LinearLayout.LayoutParams.WRAP_CONTENT,
+                  weight: Float = 0f, marginTop: Int = 0, marginBottom: Int = 0,
+                  marginStart: Int = 0, marginEnd: Int = 0): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(w, h, weight).apply {
+            topMargin = dp(marginTop); bottomMargin = dp(marginBottom)
+            this.marginStart = dp(marginStart); this.marginEnd = dp(marginEnd)
+        }
+
+    private fun copyText(text: String) {
+        try {
+            (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                .setPrimaryClip(android.content.ClipData.newPlainText("openmp", text))
+            android.widget.Toast.makeText(this, L.t("copied"), android.widget.Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {}
     }
 
     // ---------- 工具 ----------
@@ -862,7 +1151,7 @@ class MainActivity : Activity() {
             val input = EditText(this).apply {
                 setText(text)
                 setTextColor(textC())
-                setBackgroundColor(surfaceC())
+                setBackgroundColor(containerHighC())
                 gravity = Gravity.TOP or Gravity.START
                 isSingleLine = false
                 minLines = 14
@@ -948,15 +1237,22 @@ class MainActivity : Activity() {
             else -> L.t("state_running")
         }
         stateText?.setTextColor(when (state) {
-            0 -> col("#C62828", "#EF9A9A")
-            1 -> col("#F9A825", "#FFE082")
-            else -> col("#2E7D32", "#81C784")
+            0 -> redC()
+            1 -> amberC()
+            else -> greenC()
         })
         errText?.text = if (err.isNotEmpty()) L.t("state_error") + ": " + err else ""
-        portText?.text = L.t("state_port") + " : " + (if (port > 0) port else "-")
-        pidText?.text = L.t("state_pid") + " : " + (if (pid > 0) pid else "-")
-        uptimeText?.text = L.t("state_uptime") + " : " + fmtUptime(if (state == 0) 0 else start)
-        gmText?.text = L.t("state_gamemode") + " : " + (if (gm.isNotEmpty()) gm else "-")
+        portText?.text = if (port > 0) port.toString() else "—"
+        pidText?.text = if (pid > 0) pid.toString() else "—"
+        uptimeText?.text = fmtUptime(if (state == 0) 0 else start)
+        gmText?.text = L.t("state_gamemode") + " · " + (if (gm.isNotEmpty()) gm else "—")
+        // 顶部状态胶囊
+        topChipText?.text = when (state) {
+            0 -> L.t("state_stopped")
+            1 -> L.t("state_starting")
+            else -> L.t("state_running")
+        }.replace("● ", "")
+        topChipDot?.background = rounded(when (state) { 0 -> redC(); 1 -> amberC(); else -> greenC() }, 999)
         // 服务器从"运行/启动中"转为"已停止"：清空服务器日志（仅 server_log.txt，不动 app 日志）
         try {
             if (prevServerActive && state == 0) {
@@ -971,7 +1267,7 @@ class MainActivity : Activity() {
     }
 
     private fun fmtUptime(startedAt: Long): String {
-        if (startedAt <= 0) return "-"
+        if (startedAt <= 0) return "—"
         val s = (System.currentTimeMillis() - startedAt) / 1000
         val h = s / 3600; val m = (s % 3600) / 60; val sec = s % 60
         return String.format("%02d:%02d:%02d", h, m, sec)
@@ -1048,24 +1344,8 @@ class MainActivity : Activity() {
             this.text = text
             setTextSize(size)
             setTextColor(color)
-            if (bold) typeface = Typeface.DEFAULT_BOLD
+            if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
-
-    private fun button(text: String, onClick: () -> Unit = {}): Button {
-        val b = Button(this)
-        b.text = text
-        b.isAllCaps = false
-        b.textSize = 13f
-        b.setBackgroundColor(accentC())
-        b.setTextColor(onAccent())
-        b.setOnClickListener { onClick() }
-        return b
-    }
-
-    private fun sectionDivider(): View = View(this).apply {
-        setBackgroundColor(dividerC())
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-    }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 }

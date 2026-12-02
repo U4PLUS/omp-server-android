@@ -3,9 +3,9 @@ name: build
 # push / PR 时：从源码全量构建 native + 打包 APK，结果发布到一个持续更新的 Pre-Release
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
@@ -174,12 +174,12 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: pre-release
-          name: Pre-Release (持续更新)
+          tag_name: ${{ github.ref == 'refs/heads/dev' && 'pre-release-dev' || 'pre-release' }}
+          name: ${{ github.ref == 'refs/heads/dev' && 'Dev Pre-Release (持续更新)' || 'Pre-Release (持续更新)' }}
           prerelease: true
           make_latest: false
           body: |
-            自动构建（push 到 main 触发）。commit: `${{ github.sha }}`
+            自动构建（push 到 `${{ github.ref_name }}` 触发）。commit: `${{ github.sha }}`
             - `omp-server-android.apk` — 完整成品（含 FRPC、pawncc、全部组件+插件）
             - `components-bundle-core.zip` — 核心包
             - `plugin-<name>.zip` — 各插件单独包

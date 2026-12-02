@@ -96,7 +96,9 @@ object L {
             "frp_config_hint" to "配置文件：server/frpc/frpc.toml（支持 toml/ini）\n在「文件」页可直接编辑，或用导入。",
             "frp_imported" to "配置文件已导入",
             "frp_import_failed" to "导入失败",
-            "frp_no_config" to "尚未有配置文件"
+            "frp_no_config" to "尚未有配置文件",
+            "manage" to "管理",
+            "dir_folder" to "目录"
         ),
         "en" to mapOf(
             "tab_server" to "Server",
@@ -185,7 +187,9 @@ object L {
             "frp_config_hint" to "Config file: server/frpc/frpc.toml (supports toml/ini)\nEdit on the Files page, or import.",
             "frp_imported" to "Config imported",
             "frp_import_failed" to "Import failed",
-            "frp_no_config" to "No config file yet"
+            "frp_no_config" to "No config file yet",
+            "manage" to "Manage",
+            "dir_folder" to "Folder"
         )
     )
 }
