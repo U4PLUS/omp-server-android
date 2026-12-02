@@ -36,7 +36,9 @@ pip install "conan==2.*" ninja
 # 2. APK：吃 components-bundle 打包（标准 x86_64 工具）
 export ANDROID_SDK_ROOT=/path/to/android-sdk
 export KOTLINC_HOME=/path/to/kotlinc
-./build/build-apk.sh
+./build/build-apk.sh                       # 仅核心组件（不含第三方插件）
+./build/build-apk.sh --plugins=all         # 可选：把全部插件一起打进 assets
+./build/build-apk.sh --plugins=streamer,sscanf  # 可选：只打指定插件
 # 产物: android-app/build/omp-server-android.apk
 ```
 
@@ -47,10 +49,14 @@ export KOTLINC_HOME=/path/to/kotlinc
 
 - **内核 + 22 组件 + pawncc**：CI 上**每次从源码构建**（`build/build-native.sh`），同时验证代码可用性。
 - **第三方插件**：
-  - 轻依赖（filemanager、mapandreas、sscanf）：从源码构建，接入 bundle。
+  - 轻依赖（filemanager、mapandreas、sscanf）：从源码构建。
   - 重依赖（sampvoice、streamer、pawn-requests）：依赖未 vendored 的第三方库
     （omp-net / omp-gdk / eigen / boost / cpprestsdk），依赖缺失时**自动跳过并警告**，不阻塞整体构建。
     如需本地构建，先填充各自 `lib/` 目录或设置对应环境变量（见插件脚本注释）。
+  - **插件与核心分离**：每个插件输出到 `components-bundle/plugins/<name>/`，CI 打成独立
+    `plugin-<name>.zip`；**APK 默认只含内置组件，不含第三方插件**。
+  - 设备上安装插件：解包对应 `plugin-<name>.zip`，在 App 的「文件」页进入
+    `server/components/` 上传其中的 `.so` 即可（依赖库已在 APK 的 native lib 目录）。
 - **frpc / libcpprest / libc++_shared**：上游预编译件 / NDK 自带，不参与源码构建。
 
 ## 关键环境变量
@@ -67,8 +73,9 @@ export KOTLINC_HOME=/path/to/kotlinc
 
 ## Release 资产
 
-- `omp-server-android.apk` —— 完整成品（含 FRPC、pawncc、全部组件），装即用
-- `components-bundle.zip` —— 源码构建产物，供混合模式 / 本地打包复用
+- `omp-server-android.apk` —— 核心成品（内核、pawncc、内置组件、依赖库），装即用，不含第三方插件
+- `components-bundle-core.zip` —— 服务端核心包（`server/` + `libs/` + `pawn-tools/`）
+- `plugin-<name>.zip` —— 各插件单独包（按需安装，不混入 APK）
 
 ## 下载加速
 
