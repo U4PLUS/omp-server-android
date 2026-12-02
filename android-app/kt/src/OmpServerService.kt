@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.content.res.AssetManager
 import android.os.Environment
 import android.os.IBinder
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
@@ -35,12 +37,16 @@ class OmpServerService : Service() {
         const val ACTION_FRPC_START = "com.openmp.app.FRPC_START"
         const val ACTION_FRPC_STOP = "com.openmp.app.FRPC_STOP"
         const val ACTION_FTP_TOGGLE = "com.openmp.app.FTP_TOGGLE"
+        const val ACTION_MCP_APPLY = "com.openmp.app.MCP_APPLY"
     }
 
     private var serverProc: Process? = null
     private var frpcProc: Process? = null
     private var frpcOn = false
     private var ftpServer: FtpServer? = null
+    private var mcpServer: McpServer? = null
+    private var mcpPort = 0
+    private var mcpToken = ""
     private var logFile: File? = null
     private var serverLogOut: File? = null
     private var stateFile: File? = null
@@ -53,8 +59,9 @@ class OmpServerService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
         frpcStateFile = File(getExternalFilesDir(null), "frpc_state.txt")
         loadFrpcState()
-        // 服务创建时自动启动 FTP（若设置页开关开着）；独立于 omp-server 是否运行
+        // 服务创建时自动启动 FTP / MCP（若设置页开关开着）；独立于 omp-server 是否运行
         Thread { startFtpServer() }.start()
+        Thread { applyMcpConfig() }.start()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -64,6 +71,7 @@ class OmpServerService : Service() {
             ACTION_FRPC_START -> { startForeground(1, buildNotification("FRP starting...")); thread { startFrpc() }; return START_STICKY }
             ACTION_FRPC_STOP -> { stopFrpc(); log("FRP stopped by user."); return START_STICKY }
             ACTION_FTP_TOGGLE -> { thread { startFtpServer() }; return START_STICKY }
+            ACTION_MCP_APPLY -> { thread { applyMcpConfig() }; return START_STICKY }
             else -> {
                 if (serverProc?.isAlive == true) { log("Server already running."); return START_STICKY }
                 startForeground(1, buildNotification("Starting..."))
@@ -128,14 +136,13 @@ class OmpServerService : Service() {
             }
             AppState.running = true
             Thread.sleep(800)
-            AppState.pid = sh("pidof omp-server").toLongOrNull() ?: 0L
             startFtpServer()
             AppState.startMillis = System.currentTimeMillis()
             AppState.port = readPort(File(dir, "config.json"))
             AppState.gamemode = readGamemode(dir)
             AppState.phase = "starting"
             writeState("1")
-            log("PID ${AppState.pid} running. Port=${AppState.port} Gamemode=${AppState.gamemode}")
+            log("Server running. Port=${AppState.port} Gamemode=${AppState.gamemode}")
             hbRun = true
             hbThread = Thread {
                 var i = 0
@@ -586,7 +593,7 @@ class OmpServerService : Service() {
     }
 
     private fun writeState(running: String) {
-        val text = "running=$running\nphase=${AppState.phase}\npid=${AppState.pid}\nport=${AppState.port}\nstart=${AppState.startMillis}\nlastbeat=${AppState.lastBeat}\ngamemode=${AppState.gamemode}\nerror=${AppState.lastError.replace("\n", " | ")}\n"
+        val text = "running=$running\nphase=${AppState.phase}\nport=${AppState.port}\nstart=${AppState.startMillis}\nlastbeat=${AppState.lastBeat}\ngamemode=${AppState.gamemode}\nerror=${AppState.lastError.replace("\n", " | ")}\n"
         stateFile?.let { f ->
             try { f.writeText(text) } catch (e: IOException) {}
         }
@@ -596,13 +603,199 @@ class OmpServerService : Service() {
         } catch (e: IOException) {}
     }
 
-    override fun onDestroy() { hbRun = false; stopServer(); super.onDestroy() }
+    // ---------- MCP（Model Context Protocol） ----------
+
+    private fun mcpPrefs() = getSharedPreferences("omp", Context.MODE_PRIVATE)
+
+    @Synchronized
+    private fun applyMcpConfig() {
+        val prefs = mcpPrefs()
+        val enabled = prefs.getBoolean("mcp_enabled", false)
+        if (!enabled) {
+            try { mcpServer?.stop() } catch (e: Exception) {}
+            mcpServer = null
+            mcpPort = 0
+            mcpToken = ""
+            log("MCP disabled")
+            if (serverProc?.isAlive != true) {
+                try { stopForeground(true) } catch (e: Exception) {}
+                if (ftpServer == null) stopSelf()
+            }
+            return
+        }
+        var token = prefs.getString("mcp_token", "").orEmpty()
+        if (token.isEmpty()) {
+            token = McpServer.generateToken()
+            prefs.edit().putString("mcp_token", token).apply()
+        }
+        val port = prefs.getInt("mcp_port", 8765)
+        // 已在监听同一端口与密钥：无需重启
+        if (mcpServer?.running == true && port == mcpPort && token == mcpToken) return
+        try { mcpServer?.stop() } catch (e: Exception) {}
+        mcpServer = null
+        val srv = McpServer(port, token, McpTools(mcpHost), ::log)
+        try {
+            srv.start()
+            mcpServer = srv
+            mcpPort = port
+            mcpToken = token
+            val ip = localIp()
+            try {
+                startForeground(1, buildNotification("MCP: http://${ip.ifEmpty { "127.0.0.1" }}:$port/mcp"))
+            } catch (e: Exception) {}
+            log("MCP ready: http://$ip:$port/mcp")
+        } catch (e: Exception) {
+            log("MCP start failed on port $port: $e")
+            notifyLog("MCP failed: $e")
+        }
+    }
+
+    private fun localIp(): String {
+        try {
+            java.net.NetworkInterface.getNetworkInterfaces()?.toList()?.forEach { ni ->
+                if (!ni.isUp || ni.isLoopback) return@forEach
+                ni.inetAddresses?.toList()?.forEach { addr ->
+                    val a = addr as? java.net.Inet4Address ?: return@forEach
+                    if (!a.isLoopbackAddress) return a.hostAddress ?: ""
+                }
+            }
+        } catch (e: Exception) {}
+        return ""
+    }
+
+    /** MCP 工具依赖的宿主能力：状态查询、服务器/FRP 控制、pawncc 编译。 */
+    private val mcpHost: McpHost = object : McpHost {
+        override val serverDir: File
+            get() = File(filesDir, "server").apply { mkdirs() }
+        override val appLogFile: File
+            get() = File(getExternalFilesDir(null), "app_log.txt")
+        override val serverLogFile: File
+            get() = File(getExternalFilesDir(null), "server_log.txt")
+        override val nativeLibDir: String
+            get() = applicationInfo.nativeLibraryDir
+
+        override fun statusJson(): JSONObject {
+            val running = AppState.running && (serverProc?.isAlive == true)
+            val uptime = if (running && AppState.startMillis > 0)
+                (System.currentTimeMillis() - AppState.startMillis) / 1000 else 0
+            return JSONObject()
+                .put("running", running)
+                .put("phase", AppState.phase)
+                .put("port", AppState.port)
+                .put("gamemode", AppState.gamemode)
+                .put("uptimeSeconds", uptime)
+                .put("lastError", AppState.lastError)
+                .put("serverDir", serverDir.absolutePath)
+                .put("logFile", serverLogFile.absolutePath)
+        }
+
+        override fun serverControl(action: String): JSONObject {
+            val alive = serverProc?.isAlive == true
+            when (action) {
+                "start" -> {
+                    if (alive) return JSONObject().put("ok", true).put("message", "Server is already running.")
+                    try { startForeground(1, buildNotification("Starting...")) } catch (e: Exception) {}
+                    thread { startServer() }
+                    return JSONObject().put("ok", true).put("message", "Starting server...")
+                }
+                "stop" -> {
+                    if (!alive) return JSONObject().put("ok", true).put("message", "Server is not running.")
+                    stopServer()
+                    return JSONObject().put("ok", true).put("message", "Server stopped.")
+                }
+                "restart" -> {
+                    stopServer()
+                    try { startForeground(1, buildNotification("Restarting...")) } catch (e: Exception) {}
+                    thread { startServer() }
+                    return JSONObject().put("ok", true).put("message", "Restarting server...")
+                }
+            }
+            return JSONObject().put("ok", false).put("message", "unknown action: $action")
+        }
+
+        override fun frpStatusJson(): JSONObject {
+            val logTail = try {
+                val f = File(getExternalFilesDir(null), "frpc_log.txt")
+                if (f.exists()) f.readLines().takeLast(30) else emptyList()
+            } catch (e: Exception) { emptyList() }
+            return JSONObject()
+                .put("running", frpcRunning())
+                .put("state", frpcOn)
+                .put("config", File(frpcDir(), "frpc.toml").absolutePath)
+                .put("recentLog", JSONArray(logTail))
+        }
+
+        override fun frpControl(enabled: Boolean): JSONObject {
+            if (enabled) {
+                thread { startFrpc() }
+                return JSONObject().put("ok", true).put("message", "Starting FRP tunnel...")
+            }
+            stopFrpc()
+            return JSONObject().put("ok", true).put("message", "FRP tunnel stopped.")
+        }
+
+        override fun compilePawn(relPath: String, extraArgs: List<String>): JSONObject {
+            val base = serverDir.canonicalFile
+            val src = File(base, relPath).canonicalFile
+            if (src != base && !src.path.startsWith(base.path + File.separator)) {
+                throw ToolError("Script path escapes the server sandbox: $relPath")
+            }
+            if (!src.isFile) throw ToolError("Script not found: $relPath")
+            val pawncc = File(nativeLibDir, "libpawncc.so")
+            if (!pawncc.exists()) throw ToolError("pawncc missing: ${pawncc.absolutePath}")
+            val include = File(base, "pawncc/include")
+            val out = File(src.parentFile, src.nameWithoutExtension + ".amx")
+            val sb = StringBuilder()
+            var code = -1
+            try {
+                val cmd = ArrayList<String>()
+                cmd.add(pawncc.absolutePath)
+                cmd.add("-i" + include.absolutePath)
+                cmd.add("-o" + out.absolutePath)
+                if (extraArgs.isEmpty()) cmd.add("-d3") else cmd.addAll(extraArgs)
+                cmd.add(src.absolutePath)
+                val pb = ProcessBuilder(cmd)
+                pb.directory(base)
+                pb.environment()["LD_LIBRARY_PATH"] = nativeLibDir
+                pb.redirectErrorStream(true)
+                val proc = pb.start()
+                val reader = Thread {
+                    try {
+                        proc.inputStream.bufferedReader().forEachLine { sb.append(it).append('\n') }
+                    } catch (e: Exception) {}
+                }
+                reader.start()
+                if (!proc.waitFor(120, TimeUnit.SECONDS)) {
+                    proc.destroyForcibly()
+                    throw ToolError("pawncc timed out after 120s")
+                }
+                reader.join(2000)
+                code = proc.exitValue()
+            } catch (e: ToolError) {
+                throw e
+            } catch (e: Exception) {
+                sb.append("exec failed: ").append(e).append('\n')
+            }
+            val ok = code == 0 && out.exists()
+            return JSONObject()
+                .put("ok", ok)
+                .put("exitCode", code)
+                .put("output", sb.toString())
+                .put("amx", if (out.exists()) out.name else "")
+                .put("amxSize", if (out.exists()) out.length() else 0)
+        }
+
+        override fun log(line: String) {
+            this@OmpServerService.log("[mcp] $line")
+        }
+    }
+
+    override fun onDestroy() { hbRun = false; stopServer(); try { mcpServer?.stop() } catch (e: Exception) {}; mcpServer = null; super.onDestroy() }
     override fun onBind(intent: Intent?): IBinder? = null
 }
 
 object AppState {
     var running = false
-    var pid = 0L
     var port = 7777
     var startMillis = 0L
     var lastError = ""

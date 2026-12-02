@@ -82,3 +82,30 @@ export KOTLINC_HOME=/path/to/kotlinc
 从 GitHub 下载（Release 资产 / 源码）直连失败时，可在原始链接前加加速站前缀
 `https://gh-proxy.org/`，例如：
 `https://gh-proxy.org/https://github.com/U4PLUS/omp-server-android/releases/download/...`
+
+## MCP 服务端（AI 客户端接入）
+
+App 内置 MCP（Model Context Protocol）服务端，局域网内的 AI 客户端可直接管理服务器。
+
+- 位置：设置页 →「MCP 服务端」；启用后显示 `http://<手机局域网 IP>:<端口>/mcp` 与访问密钥
+- 传输：`POST /mcp`（Streamable HTTP，JSON 或 SSE）、`/sse` + `/messages`（旧版 HTTP+SSE）
+- 鉴权：`Authorization: Bearer <token>`（兼容 `X-API-Key`）；`GET /health` 免鉴权，可用于连通性探测
+- 工具（20 个）：
+  - 只读：`server_status`、`logs_tail`、`fs_list`、`fs_read`、`fs_stat`、`fs_search`、`plugins_list`、`config_get`、`frp_status`
+  - 需 `confirm: true`：`server_start` / `server_stop` / `server_restart`、`fs_write`、`fs_delete`、`fs_move`、`fs_mkdir`、`pawn_compile`、`config_set`、`config_restore`、`frp_control`
+- 安全：所有路径限制在 `server/` 目录内；密钥 32 字节强随机，仅手动轮换；同一 IP 连续 5 次鉴权失败封禁 5 分钟；请求体上限 32MB
+- `config_set` 写入前自动备份 `config.json.bak.<时间戳>`（保留最近 5 份），`config_restore` 可回滚
+- 修改 `config.json` / 插件后需重启服务器生效
+
+客户端配置示例（Claude Desktop / Cursor 等支持 HTTP MCP 的客户端）：
+
+```json
+{
+  "mcpServers": {
+    "omp-server": {
+      "url": "http://192.168.1.10:8765/mcp",
+      "headers": { "Authorization": "Bearer <设置页里的密钥>" }
+    }
+  }
+}
+```

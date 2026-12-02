@@ -4,9 +4,18 @@ name: build
 on:
   push:
     branches: [main, dev]
+    paths-ignore:
+      - '**/*.md'
   pull_request:
     branches: [main, dev]
+    paths-ignore:
+      - '**/*.md'
   workflow_dispatch:
+
+# 同一分支只保留最新一次构建，省 runner 时间
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write   # 创建/更新 Pre-Release 需要写权限
@@ -17,8 +26,73 @@ env:
   PLATFORM: android-34
 
 jobs:
+  # 判断这次改动到底需不需要重编 native（内核/组件/插件）。
+  # 只改 android-app/ 或 build-apk.sh 时跳过 native，直接复用 Pre-Release 里的现成产物。
+  changes:
+    name: 检测改动范围
+    runs-on: ubuntu-latest
+    outputs:
+      native: ${{ steps.decide.outputs.native }}
+      tag: ${{ steps.decide.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 判断改动范围
+        id: decide
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          TAG="${{ github.ref == 'refs/heads/dev' && 'pre-release-dev' || 'pre-release' }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          native=false
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "手动触发：全量构建"
+            native=true
+          else
+            if [ "${{ github.event_name }}" = "pull_request" ]; then
+              BASE="${{ github.event.pull_request.base.sha }}"
+            else
+              BASE="${{ github.event.before }}"
+            fi
+            case "$BASE" in
+              ""|0000000000000000000000000000000000000000) BASE="HEAD~1" ;;
+            esac
+            git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE="HEAD~1"
+            echo "对比范围: $BASE..${{ github.sha }}"
+            CHANGED=$(git diff --name-only "$BASE" "${{ github.sha }}" || true)
+            echo "改动文件:"
+            echo "$CHANGED"
+            while IFS= read -r f; do
+              [ -z "$f" ] && continue
+              case "$f" in
+                open.mp/*|plugins/*|pawn-include/*|tools/*|\
+                build/build-native.sh|build/fetch-plugin-deps.sh|\
+                build/build-pawnreq-deps.sh|build/toolchain*.cmake|build/pawnreq*)
+                  native=true ;;
+              esac
+            done <<< "$CHANGED"
+          fi
+
+          # 没有历史产物可复用时，只能全量构建
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            echo "预发布 $TAG 不存在，需要全量构建"
+            native=true
+          elif ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx 'components-bundle-core.zip'; then
+            echo "预发布 $TAG 缺少核心包，需要全量构建"
+            native=true
+          fi
+
+          echo "native=$native" >> "$GITHUB_OUTPUT"
+          echo "native=$native"
+
   native:
     name: 从源码构建 native (arm64)
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -116,7 +190,9 @@ jobs:
   apk:
     name: 打包 APK + 发布 Pre-Release
     runs-on: ubuntu-latest
-    needs: native
+    needs: [changes, native]
+    # native 失败才中止；被跳过（只改 App）时继续，用现成产物打包
+    if: ${{ !cancelled() && needs.native.result != 'failure' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -126,17 +202,31 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: 下载核心 bundle
+      - name: 下载核心 bundle（本次新构建）
+        if: needs.changes.outputs.native == 'true'
         uses: actions/download-artifact@v4
         with:
           name: components-bundle-core
           path: .
 
-      - name: 下载插件包
+      - name: 下载插件包（本次新构建）
+        if: needs.changes.outputs.native == 'true'
         uses: actions/download-artifact@v4
         with:
           name: plugin-bundles
           path: .
+
+      - name: 复用 Pre-Release 现成产物（未改 native）
+        if: needs.changes.outputs.native != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ needs.changes.outputs.tag }}"
+          echo "未改 native，从 $TAG 复用核心包与插件包"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'components-bundle-core.zip' --pattern 'plugin-*.zip' \
+            --dir . --clobber
+          ls -lh *.zip
 
       - name: 解包核心 bundle 与插件包
         run: |

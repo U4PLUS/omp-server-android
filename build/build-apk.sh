@@ -171,13 +171,39 @@ log "[5/6] 打包 dex + native lib 并 zipalign"
 "$BT/zipalign" -f 4 "$B/app.unaligned.apk" "$B/app.aligned.apk"
 
 # ---- [6/6] sign ----
+# 固定签名：优先用仓库内 android-app/keystore/release.jks，
+# 使 main/dev 及历次构建的 APK 签名一致，可直接覆盖安装升级。
 log "[6/6] 签名 (apksigner)"
-KS="$B/debug.keystore"
-[ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -alias androiddebugkey \
-  -storepass android -keypass android -dname "CN=Debug,O=Debug,C=US" \
-  -keyalg RSA -keysize 2048 -validity 10000
-"$BT/apksigner" sign --ks "$KS" --ks-key-alias androiddebugkey \
-  --ks-pass pass:android --key-pass pass:android \
+KS="$APP/keystore/release.jks"
+KS_ALIAS="omp"
+KS_PASS="${OMP_KS_PASS:-}"
+PROPS="$APP/keystore/keystore.properties"
+if [ -f "$PROPS" ]; then
+  # 属性文件：storeFile / alias / storePassword / keyPassword
+  while IFS='=' read -r k v; do
+    case "$k" in
+      storeFile) KS="$APP/keystore/$v" ;;
+      alias) KS_ALIAS="$v" ;;
+      storePassword) KS_PASS="$v" ;;
+      keyPassword) KP_PASS="$v" ;;
+    esac
+  done < "$PROPS"
+fi
+[ -n "${KP_PASS:-}" ] || KP_PASS="$KS_PASS"
+if [ -f "$KS" ] && [ -n "$KS_PASS" ]; then
+  echo "  使用固定签名: $KS (alias=$KS_ALIAS)"
+else
+  echo "  警告: 未找到固定签名，回退为临时 debug 签名（每次构建指纹都会变化）"
+  KS="$B/debug.keystore"
+  KS_ALIAS=androiddebugkey
+  KS_PASS=android
+  KP_PASS=android
+  [ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -alias androiddebugkey \
+    -storepass android -keypass android -dname "CN=Debug,O=Debug,C=US" \
+    -keyalg RSA -keysize 2048 -validity 10000
+fi
+"$BT/apksigner" sign --ks "$KS" --ks-key-alias "$KS_ALIAS" \
+  --ks-pass pass:"$KS_PASS" --key-pass pass:"$KP_PASS" \
   --out "$B/omp-server-android.apk" "$B/app.aligned.apk"
 "$BT/apksigner" verify "$B/omp-server-android.apk"
 

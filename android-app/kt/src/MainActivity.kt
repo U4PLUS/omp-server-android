@@ -92,7 +92,6 @@ class MainActivity : Activity() {
     private var currentPage = 0
     private var stateText: TextView? = null
     private var portText: TextView? = null
-    private var pidText: TextView? = null
     private var uptimeText: TextView? = null
     private var gmText: TextView? = null
     private var errText: TextView? = null
@@ -104,6 +103,11 @@ class MainActivity : Activity() {
     private var serverLogView: TextView? = null
     private var serverLogFile: File? = null
     private var serverLogScroll: ScrollView? = null
+    private var mcpAddrText: TextView? = null
+    private var mcpKeyText: TextView? = null
+    private var mcpPortInput: EditText? = null
+    private var mcpShowBtn: LinearLayout? = null
+    private var mcpKeyVisible = false
     private val userScrolled = HashMap<TextView, Boolean>()
     private val lastLog = HashMap<TextView, String>()
     private var prevServerActive = false
@@ -356,12 +360,10 @@ class MainActivity : Activity() {
             layoutParams = lp(marginBottom = 10)
         }
         val (pc, pv) = statCard(L.t("state_port")); portText = pv
-        val (idc, iv) = statCard(L.t("state_pid")); pidText = iv
         val (uc, uv) = statCard(L.t("state_uptime")); uptimeText = uv
         pc.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-        idc.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
         uc.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        statsRow.addView(pc); statsRow.addView(idc); statsRow.addView(uc)
+        statsRow.addView(pc); statsRow.addView(uc)
         page.addView(statsRow)
 
         // 操作按钮
@@ -902,6 +904,73 @@ class MainActivity : Activity() {
             addView(tv(L.t("frp_config_hint"), 11f, dimC()).apply { setPadding(0, dp(10), 0, 0) })
         })
 
+        // MCP 服务端
+        content.addView(sectionCard(L.t("mcp_title")) {
+            addView(switchRow(L.t("mcp_enable"), L.t("mcp_enable_desc"), prefs.getBoolean("mcp_enabled", false)) { on ->
+                if (on) ensureMcpToken()
+                prefs.edit().putBoolean("mcp_enabled", on).apply()
+                mcpKeyVisible = false
+                refreshMcpUi()
+                applyMcpToService()
+            })
+            addView(divider().apply { layoutParams = lp(marginTop = 14, marginBottom = 12) })
+
+            addView(tv(L.t("mcp_address"), 11f, dimC(), true))
+            val addr = TextView(this@MainActivity).apply {
+                textSize = 13f
+                setTextColor(textC())
+                setPadding(0, dp(4), 0, dp(6))
+                setTextIsSelectable(true)
+                setOnLongClickListener {
+                    val v = (it as TextView).text.toString()
+                    if (v.startsWith("http")) { copyText(v); true } else false
+                }
+            }
+            mcpAddrText = addr
+            addView(addr)
+
+            addView(tv(L.t("mcp_port"), 11f, dimC(), true).apply { setPadding(0, dp(6), 0, 0) })
+            val prow = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val pe = textField(prefs.getInt("mcp_port", 8765).toString(), "8765", numeric = true)
+            pe.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+            mcpPortInput = pe
+            prow.addView(pe)
+            prow.addView(actionButton(L.t("mcp_save"), ButtonStyle.TONAL) { saveMcpPort() }.apply {
+                layoutParams = LinearLayout.LayoutParams(dp(96), dp(44))
+            })
+            addView(prow)
+
+            addView(tv(L.t("mcp_token"), 11f, dimC(), true).apply { setPadding(0, dp(14), 0, 0) })
+            val trow = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val key = TextView(this@MainActivity).apply {
+                textSize = 13f
+                setTextColor(textC())
+                typeface = Typeface.MONOSPACE
+                setPadding(0, dp(6), 0, dp(6))
+                setTextIsSelectable(true)
+                setOnLongClickListener { copyText(ensureMcpToken()); true }
+            }
+            mcpKeyText = key
+            trow.addView(key, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val showBtn = actionButton(L.t("mcp_show"), ButtonStyle.TEXT) {
+                mcpKeyVisible = !mcpKeyVisible
+                refreshMcpUi()
+            }
+            mcpShowBtn = showBtn
+            trow.addView(showBtn)
+            trow.addView(iconButton("ic_refresh", accentC()) { rotateMcpToken() })
+            addView(trow)
+
+            addView(tv(L.t("mcp_hint"), 11f, dimC()).apply { setPadding(0, dp(8), 0, 0) })
+            refreshMcpUi()
+        })
+
         // 关于
         content.addView(sectionCard(null) {
             addView(tv("open.mp Server v2.0", 14f, textC(), true))
@@ -1203,11 +1272,82 @@ class MainActivity : Activity() {
         } catch (e: Exception) { }
     }
 
+    // ---------- MCP 设置 ----------
+
+    private fun ensureMcpToken(): String {
+        var t = prefs.getString("mcp_token", "").orEmpty()
+        if (t.isEmpty()) {
+            t = McpServer.generateToken()
+            prefs.edit().putString("mcp_token", t).apply()
+        }
+        return t
+    }
+
+    private fun refreshMcpUi() {
+        val enabled = prefs.getBoolean("mcp_enabled", false)
+        val port = prefs.getInt("mcp_port", 8765)
+        mcpAddrText?.apply {
+            text = if (enabled) "http://${localIp()}:$port/mcp" else L.t("mcp_off")
+            setTextColor(if (enabled) accentC() else dimC())
+        }
+        mcpKeyText?.text = if (mcpKeyVisible) ensureMcpToken() else "•".repeat(24)
+        val label = if (mcpKeyVisible) L.t("mcp_hide") else L.t("mcp_show")
+        mcpShowBtn?.let { b ->
+            val labelView = b.getChildAt(b.childCount - 1) as? TextView
+            labelView?.text = label
+        }
+    }
+
+    private fun saveMcpPort() {
+        val v = mcpPortInput?.text?.toString()?.trim()?.toIntOrNull()
+        if (v == null || v !in 1024..65535) {
+            AlertDialog.Builder(this).setMessage(L.t("mcp_bad_port")).setPositiveButton("OK", null).show()
+            return
+        }
+        if (v == prefs.getInt("ftp_port", 2121)) {
+            AlertDialog.Builder(this).setMessage(L.t("mcp_port_clash")).setPositiveButton("OK", null).show()
+            return
+        }
+        if (!prefs.getBoolean("mcp_enabled", false)) {
+            prefs.edit().putInt("mcp_port", v).apply()
+            refreshMcpUi()
+            return
+        }
+        prefs.edit().putInt("mcp_port", v).apply()
+        refreshMcpUi()
+        applyMcpToService()
+    }
+
+    private fun rotateMcpToken() {
+        AlertDialog.Builder(this)
+            .setTitle(L.t("mcp_rotate"))
+            .setMessage(L.t("mcp_rotate_confirm"))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(L.t("mcp_rotate")) { _, _ ->
+                prefs.edit().putString("mcp_token", McpServer.generateToken()).apply()
+                mcpKeyVisible = true
+                refreshMcpUi()
+                if (prefs.getBoolean("mcp_enabled", false)) applyMcpToService()
+            }
+            .show()
+    }
+
+    /** 把当前 MCP 设置推给后台服务（服务内部会重启监听）。 */
+    private fun applyMcpToService() {
+        try {
+            val i = Intent(this, OmpServerService::class.java).setAction(OmpServerService.ACTION_MCP_APPLY)
+            startService(i)
+        } catch (e: Exception) {
+            try {
+                AlertDialog.Builder(this).setMessage("MCP service: $e").setPositiveButton("OK", null).show()
+            } catch (e2: Exception) {}
+        }
+    }
+
     private fun refreshState() {
         // 实时读取服务进程写入的 state.txt（跨进程真实状态）
         var running = false
         var phase = "stopped"
-        var pid = 0L
         var port = 0
         var start = 0L
         var beat = 0L
@@ -1220,7 +1360,6 @@ class MainActivity : Activity() {
                 f.readLines().forEach { l -> val i = l.indexOf('='); if (i > 0) m[l.substring(0, i)] = l.substring(i + 1) }
                 running = m["running"] == "1"
                 phase = m["phase"] ?: if (running) "running" else "stopped"
-                pid = m["pid"]?.toLongOrNull() ?: 0L
                 port = m["port"]?.toIntOrNull() ?: 0
                 start = m["start"]?.toLongOrNull() ?: 0L
                 beat = m["lastbeat"]?.toLongOrNull() ?: 0L
@@ -1250,7 +1389,6 @@ class MainActivity : Activity() {
         })
         errText?.text = if (err.isNotEmpty()) L.t("state_error") + ": " + err else ""
         portText?.text = if (port > 0) port.toString() else "—"
-        pidText?.text = if (pid > 0) pid.toString() else "—"
         uptimeText?.text = fmtUptime(if (state == 0) 0 else start)
         gmText?.text = L.t("state_gamemode") + " · " + (if (gm.isNotEmpty()) gm else "—")
         // 顶部状态胶囊
