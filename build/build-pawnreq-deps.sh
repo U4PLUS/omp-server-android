@@ -49,7 +49,7 @@ fetch() { # fetch <url> <outfile>
   case "$url" in
     https://github.com/*) url="$GH_MIRROR$url" ;;
     https://archives.boost.io/*) url="$GH_MIRROR$url" ;;
-    https://sourceforge.net/*) url="https://sourceforge.net$url" ;;
+    https://sourceforge.net/*) ;;  # sourceforge 直接用原 URL，不加前缀
   esac
   while [ $attempt -le $max_attempts ]; do
     log "下载 $url (尝试 $attempt/$max_attempts)"
