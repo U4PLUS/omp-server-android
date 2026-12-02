@@ -43,8 +43,11 @@ git clone --depth 1 --branch "$VER" https://github.com/fatedier/frp.git "$SRC" \
 
 log "交叉编译 frpc (android/arm64)..."
 cd "$SRC"
+# -tags noweb：新版 frp 的 web/frpc/embed.go 用 //go:embed dist 内嵌管理面板，
+# 而 git 源码里的 dist 是构建时生成的（仓库中不存在），不跳过会报
+# "pattern dist: no matching files found"。frpc 不需要面板，直接 noweb。
 CGO_ENABLED=0 GOOS=android GOARCH=arm64 \
-  go build -trimpath -ldflags "-s -w" -o "$OUT" ./cmd/frpc
+  go build -trimpath -tags noweb -ldflags "-s -w" -o "$OUT" ./cmd/frpc
 
 chmod +x "$OUT" 2>/dev/null || true
 log "完成: $OUT ($(stat -c%s "$OUT" 2>/dev/null || echo '?') bytes)"
