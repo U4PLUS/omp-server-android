@@ -737,11 +737,24 @@ class OmpServerService : Service() {
 
         override fun frpControl(enabled: Boolean): JSONObject {
             if (enabled) {
-                thread { startFrpc() }
-                return JSONObject().put("ok", true).put("message", "Starting FRP tunnel...")
+                if (frpcRunning()) return JSONObject().put("ok", true).put("running", true).put("message", "FRP tunnel already running.")
+                val t = Thread { startFrpc() }
+                t.start()
+                try { t.join(6000) } catch (e: Exception) {}
+                val ok = frpcRunning()
+                val tail = try {
+                    val f = File(getExternalFilesDir(null), "frpc_log.txt")
+                    if (f.exists()) f.readLines().takeLast(8) else emptyList<String>()
+                } catch (e: Exception) { emptyList<String>() }
+                return JSONObject()
+                    .put("ok", ok)
+                    .put("running", ok)
+                    .put("message", if (ok) "FRP tunnel started."
+                        else "FRP failed to start. Check frpc/frpc.toml (serverAddr/serverPort/auth.token) and the log below.")
+                    .put("log", JSONArray(tail))
             }
             stopFrpc()
-            return JSONObject().put("ok", true).put("message", "FRP tunnel stopped.")
+            return JSONObject().put("ok", true).put("running", false).put("message", "FRP tunnel stopped.")
         }
 
         override fun compilePawn(relPath: String, extraArgs: List<String>): JSONObject {

@@ -196,10 +196,13 @@ LIBCXX_SRC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/
   && cp "$LIBCXX_SRC" "$BUNDLE/libs/libc++_shared.so" \
   || echo "  警告: 未找到 NDK libc++_shared.so，打包阶段需另行提供"
 
-# frpc（可选，若 tools/frpc 存在则打包）
+# frpc：仓库不存放二进制，CI 内从源码交叉编译（纯 Go，android/arm64）
+if [ ! -f "$ROOT/tools/frpc" ]; then
+  bash "$ROOT/build/build-frpc.sh" "$ROOT/tools/frpc" || echo "  警告: frpc 构建失败，APK 将不含 FRP"
+fi
 if [ -f "$ROOT/tools/frpc" ]; then
   cp "$ROOT/tools/frpc" "$BUNDLE/libs/frpc"
-  echo "  已附带 frpc -> libs/"
+  echo "  已附带 frpc -> libs/ ($(du -h "$BUNDLE/libs/frpc" | cut -f1))"
 fi
 
 # =============================================================================

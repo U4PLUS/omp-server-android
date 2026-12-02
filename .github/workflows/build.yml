@@ -71,7 +71,7 @@ jobs:
               case "$f" in
                 open.mp/*|plugins/*|pawn-include/*|tools/*|\
                 build/build-native.sh|build/fetch-plugin-deps.sh|\
-                build/build-pawnreq-deps.sh|build/toolchain*.cmake|build/pawnreq*)
+                build/build-pawnreq-deps.sh|build/build-frpc.sh|build/toolchain*.cmake|build/pawnreq*)
                   native=true ;;
               esac
             done <<< "$CHANGED"
@@ -102,6 +102,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: 安装 Go (从源码编译 frpc)
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
 
       - name: 安装 Android SDK + NDK
         uses: android-actions/setup-android@v3
