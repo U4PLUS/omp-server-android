@@ -24,9 +24,11 @@ B="$APP/build"
 BUNDLE_DIR="$ROOT/components-bundle"
 
 RELEASE_URL=""
+PLUGINS_TO_INCLUDE=""  # 逗号分隔的插件名列表，空=全部
 for arg in "$@"; do
   case "$arg" in
     --release-url=*) RELEASE_URL="${arg#*=}" ;;
+    --plugins=*) PLUGINS_TO_INCLUDE="${arg#*=}" ;;
     *) echo "未知参数: $arg" >&2; exit 1 ;;
   esac
 done
@@ -52,29 +54,40 @@ KOTLINC="${KOTLINC_HOME:-$ROOT/build/kotlinc}"
 
 # ---- 组件包定位：本地 components-bundle/ 优先，缺失则下载 ----
 if [ ! -f "$BUNDLE_DIR/server/omp-server" ]; then
-  log "组件包缺失，下载 components-bundle"
+  log "组件包缺失，下载核心包 + 插件包"
   REPO="${GITHUB_REPOSITORY:-U4PLUS/omp-server-android}"
-  TAG="${RELEASE_TAG:-v2.13.12}"
-  if [ -z "$RELEASE_URL" ]; then
-    RELEASE_URL="https://github.com/$REPO/releases/download/$TAG/components-bundle.zip"
-    # 直连失败时可用加速站前缀 https://gh-proxy.org/
+  TAG="${RELEASE_TAG:-pre-release}"
+  BASE_URL="https://github.com/$REPO/releases/download/$TAG"
+  if [ -n "$RELEASE_URL" ]; then
+    BASE_URL="$RELEASE_URL"
   fi
-  echo "  下载: $RELEASE_URL"
-  curl -fL --retry 3 -o "$ROOT/components-bundle.zip" "$RELEASE_URL"
+  # 下载核心包
+  CORE_URL="${BASE_URL}/components-bundle-core.zip"
+  echo "  下载核心包: $CORE_URL"
+  curl -fL --retry 3 -o "$ROOT/components-bundle-core.zip" "$CORE_URL"
   rm -rf "$BUNDLE_DIR"
-  unzip -q -o "$ROOT/components-bundle.zip" -d "$ROOT"
+  unzip -q -o "$ROOT/components-bundle-core.zip" -d "$ROOT"
+  # 下载插件包（如果本地没有 plugins/ 目录）
+  if [ ! -d "$BUNDLE_DIR/plugins" ]; then
+    for plugin in filemanager mapandreas sscanf sampvoice streamer requests; do
+      PLUGIN_URL="${BASE_URL}/plugin-${plugin}.zip"
+      echo "  下载插件包: $PLUGIN_URL"
+      curl -fL --retry 3 -o "$ROOT/plugin-${plugin}.zip" "$PLUGIN_URL" 2>/dev/null \
+        && unzip -q -o "$ROOT/plugin-${plugin}.zip" -d "$ROOT" \
+        || echo "    (插件 $plugin 暂无预编译包，跳过)"
+    done
+  fi
 fi
 
 SRC="$BUNDLE_DIR/server"          # omp-server + components/
 PAWNTOOLS="$BUNDLE_DIR/pawn-tools"
-FRPC="$BUNDLE_DIR/frpc-bin/frpc"
-CPPREST="$BUNDLE_DIR/cpprest/libcpprest.so.2.10"
-LIBCXX="$BUNDLE_DIR/libcxx/libc++_shared.so"
+LIBS_DIR="$BUNDLE_DIR/libs"        # libc++_shared.so, libcpprest.so.2.10, frpc
+PLUGINS_DIR="$BUNDLE_DIR/plugins"  # 每个插件单独目录
 
 mkdir -p "$B/dex"
 
 # ---- [1/6] assets (components) ----
-log "[1/6] 复制组件到 assets"
+log "[1/6] 复制核心组件到 assets"
 rm -rf "$APP/assets/server/components"
 mkdir -p "$APP/assets/server/components"
 cp "$SRC"/components/*.so "$APP/assets/server/components/"
@@ -82,17 +95,43 @@ for f in "$APP/assets/server/components/"*.so; do
   "$BT/llvm-strip" "$f" 2>/dev/null || true
 done
 
-# ---- [1b] native lib ----
-log "[1/6] 复制内核与运行时库到 lib/arm64-v8a"
+# ---- [1b] 可选插件：按 --plugins 参数或 PLUGINS 环境变量选择 ----
+if [ -d "$PLUGINS_DIR" ]; then
+  if [ -n "$PLUGINS_TO_INCLUDE" ]; then
+    IFS=',' read -ra PLUGIN_LIST <<< "$PLUGINS_TO_INCLUDE"
+  else
+    # 默认包含所有可用插件
+    PLUGIN_LIST=()
+    for p in "$PLUGINS_DIR"/*/; do
+      [ -d "$p" ] && PLUGIN_LIST+=("$(basename "$p")")
+    done
+  fi
+  log "[1b] 复制选定插件到 assets: ${PLUGIN_LIST[*]:-(无)}"
+  for pname in "${PLUGIN_LIST[@]}"; do
+    pdir="$PLUGINS_DIR/$pname"
+    if [ -d "$pdir" ]; then
+      for so in "$pdir"/*.so; do
+        [ -f "$so" ] || continue
+        cp "$so" "$APP/assets/server/components/"
+        "$BT/llvm-strip" "$APP/assets/server/components/$(basename "$so")" 2>/dev/null || true
+        echo "    + $(basename "$so") ($pname)"
+      done
+    fi
+  done
+fi
+
+# ---- [1c] native lib ----
+log "[1c] 复制内核与运行时库到 lib/arm64-v8a"
 rm -rf "$APP/lib"; mkdir -p "$APP/lib/arm64-v8a"
 cp "$SRC/omp-server" "$APP/lib/arm64-v8a/libompserver.so"
 "$BT/llvm-strip" "$APP/lib/arm64-v8a/libompserver.so" 2>/dev/null || true
 [ -f "$PAWNTOOLS/pawncc" ] && cp "$PAWNTOOLS/pawncc" "$APP/lib/arm64-v8a/libpawncc.so" || true
 [ -f "$PAWNTOOLS/libpawnc.so" ] && cp "$PAWNTOOLS/libpawnc.so" "$APP/lib/arm64-v8a/libpawnc.so" || true
 "$BT/llvm-strip" "$APP/lib/arm64-v8a/libpawncc.so" 2>/dev/null || true
-[ -f "$CPPREST" ] && cp "$CPPREST" "$APP/lib/arm64-v8a/" || true
-[ -f "$LIBCXX" ] && cp "$LIBCXX" "$APP/lib/arm64-v8a/" || true
-[ -f "$FRPC" ] && cp "$FRPC" "$APP/lib/arm64-v8a/libfrpc.so" || true
+# 从 libs/ 目录复制运行时库
+[ -f "$LIBS_DIR/libcpprest.so.2.10" ] && cp "$LIBS_DIR/libcpprest.so.2.10" "$APP/lib/arm64-v8a/" || true
+[ -f "$LIBS_DIR/libc++_shared.so" ] && cp "$LIBS_DIR/libc++_shared.so" "$APP/lib/arm64-v8a/" || true
+[ -f "$LIBS_DIR/frpc" ] && cp "$LIBS_DIR/frpc" "$APP/lib/arm64-v8a/libfrpc.so" || true
 
 # ---- [2/6] kotlinc ----
 log "[2/6] 编译 Kotlin 源码 (kotlinc)"

@@ -125,37 +125,38 @@ cp "$BUILD_DIR/pawncc/pawncc" "$BUNDLE/pawn-tools/pawncc"
 find "$BUILD_DIR/pawncc" -name 'libpawnc.so*' -exec cp {} "$BUNDLE/pawn-tools/" \; 2>/dev/null || true
 
 # =============================================================================
-# [3/4] 第三方插件（复用各自的 build-android.sh，已改造为读环境变量）
-#   轻依赖插件（filemanager/mapandreas/sscanf）CI 可源码构建；
-#   重依赖插件（sampvoice/streamer/pawn-requests）依赖缺失时脚本自行跳过并警告，
-#   不阻塞 bundle 构建（符合混合来源策略）。
+# [3/4] 第三方插件：每个插件单独打包到 plugins/<name>/
+#   轻依赖插件（filemanager/mapandreas/sscanf）CI 源码构建；
+#   重依赖插件（sampvoice/streamer/pawn-requests）依赖缺失时自动跳过并警告。
 # =============================================================================
-log "[3/4] 构建第三方插件"
-PLUGIN_OUT="$BUNDLE/server/components"
-mkdir -p "$PLUGIN_OUT"
+log "[3/4] 构建第三方插件（各自独立打包）"
 export OMP_TOOLCHAIN_FILE="$TOOLCHAIN"
 export OMP_SDK="$OMP_SRC"
 
-# pawn-requests 需要预编译好的 cpprestsdk/boost/openssl/zlib。CI 里现场为
-# Android arm64 交叉编译这些依赖（源码构建，无需主机预装）。失败仅警告，
-# pawn-requests 的 build-android.sh 会因依赖缺失自行跳过。
-if [ -x "$ROOT/build/build-pawnreq-deps.sh" ] || [ -f "$ROOT/build/build-pawnreq-deps.sh" ]; then
-  if [ -f "$ROOT/build/build-pawnreq-deps.sh" ] && [ -d "$PLUGINS_DIR/pawn-requests" ]; then
-    log "  预构建 pawn-requests 依赖 (cpprestsdk/boost/openssl/zlib)"
-    DEP_LOG="$BUILD_DIR/pawnreq-deps.log"
-    if bash "$ROOT/build/build-pawnreq-deps.sh" 2>&1 | tee "$DEP_LOG"; then
-      _pdeps="$(sed -n 's/^OMP_PLUGIN_DEPS=//p' "$DEP_LOG" | tail -1)"
-      _popenssl="$(sed -n 's/^OMP_PLUGIN_OPENSSL=//p' "$DEP_LOG" | tail -1)"
-      [ -n "$_pdeps" ] && export OMP_PLUGIN_DEPS="$_pdeps"
-      [ -n "$_popenssl" ] && export OMP_PLUGIN_OPENSSL="$_popenssl"
-      echo "  OMP_PLUGIN_DEPS=$OMP_PLUGIN_DEPS"
-      echo "  OMP_PLUGIN_OPENSSL=$OMP_PLUGIN_OPENSSL"
-    else
-      echo "  警告: pawn-requests 依赖构建失败，跳过该插件（不影响其余产物）" >&2
-      tail -40 "$DEP_LOG" >&2 || true
-    fi
+# pawn-requests 依赖预构建（复用现有脚本，产出 OMP_PLUGIN_DEPS/OMP_PLUGIN_OPENSSL）
+if [ -f "$ROOT/build/build-pawnreq-deps.sh" ] && [ -d "$PLUGINS_DIR/pawn-requests" ]; then
+  log "  预构建 pawn-requests 依赖 (cpprestsdk/boost/openssl/zlib)"
+  DEP_LOG="$BUILD_DIR/pawnreq-deps.log"
+  if bash "$ROOT/build/build-pawnreq-deps.sh" 2>&1 | tee "$DEP_LOG"; then
+    _pdeps="$(sed -n 's/^OMP_PLUGIN_DEPS=//p' "$DEP_LOG" | tail -1)"
+    _popenssl="$(sed -n 's/^OMP_PLUGIN_OPENSSL=//p' "$DEP_LOG" | tail -1)"
+    [ -n "$_pdeps" ] && export OMP_PLUGIN_DEPS="$_pdeps"
+    [ -n "$_popenssl" ] && export OMP_PLUGIN_OPENSSL="$_popenssl"
+    echo "  OMP_PLUGIN_DEPS=$OMP_PLUGIN_DEPS"
+    echo "  OMP_PLUGIN_OPENSSL=$OMP_PLUGIN_OPENSSL"
+  else
+    echo "  警告: pawn-requests 依赖构建失败，跳过该插件（不影响其余产物）" >&2
+    tail -40 "$DEP_LOG" >&2 || true
   fi
 fi
+
+# 核心 bundle 的 components 目录（仅内置组件）
+CORE_COMPONENTS="$BUNDLE/server/components"
+mkdir -p "$CORE_COMPONENTS"
+
+# 插件单独打包目录
+PLUGINS_BUNDLE="$BUNDLE/plugins"
+mkdir -p "$PLUGINS_BUNDLE"
 
 for pdir in "$PLUGINS_DIR"/*/; do
   pname="$(basename "$pdir")"
@@ -166,44 +167,50 @@ for pdir in "$PLUGINS_DIR"/*/; do
     echo "  警告: 插件 $pname 构建未成功（依赖缺失或出错），已跳过，不影响其余产物" >&2
     continue
   fi
-  # 收集该插件产出的 .so 到 bundle/components（各插件 .so 落在各自目录/build 子目录）
+  # 每个插件单独打包到 plugins/<name>/
+  pout="$PLUGINS_BUNDLE/$pname"
+  mkdir -p "$pout"
   find "$pdir" -maxdepth 3 -name '*.so' -newermt '-10 minutes' \
-    -exec cp {} "$PLUGIN_OUT/" \; 2>/dev/null || true
+    -exec cp {} "$pout/" \; 2>/dev/null || true
+  # 同时也复制一份到核心 bundle 的 components/（兼容旧 APK 打包逻辑）
+  find "$pdir" -maxdepth 3 -name '*.so' -newermt '-10 minutes' \
+    -exec cp {} "$CORE_COMPONENTS/" \; 2>/dev/null || true
+  echo "    已打包: $pout/  ($(ls "$pout" 2>/dev/null | wc -l) 个文件)"
 done
 
-# 如果 pawn-requests 依赖构建成功，把 libcpprest.so.2.10 拷到 bundle/cpprest/
-# 供 APK 打包时随 libc++_shared.so 一起放入 native libs
+# 依赖库（libc++_shared.so 与 libcpprest.so.2.10）放在核心 bundle 根目录下的 libs/
+# 供 APK 打包时直接使用
+mkdir -p "$BUNDLE/libs"
+# libcpprest.so.2.10
 if [ -n "${OMP_PLUGIN_DEPS:-}" ] && [ -f "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" ]; then
-  mkdir -p "$BUNDLE/cpprest"
-  cp "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" "$BUNDLE/cpprest/libcpprest.so.2.10"
-  echo "  已附带 libcpprest.so.2.10 (来自 pawn-requests 依赖构建)"
+  cp "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" "$BUNDLE/libs/libcpprest.so.2.10"
+  echo "  已附带 libcpprest.so.2.10 -> libs/"
 fi
 
 # =============================================================================
-# [4/4] 运行时库与可选预编译件
+# [4/4] 运行时库与可选预编译件（全部汇总到 libs/）
 # =============================================================================
-log "[4/4] 附带 libc++_shared.so (来自 NDK)"
+log "[4/4] 附带运行时库到 libs/"
+# libc++_shared.so
 LIBCXX_SRC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
 [ -f "$LIBCXX_SRC" ] || LIBCXX_SRC="$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" \
   -path '*aarch64-linux-android/libc++_shared.so' 2>/dev/null | head -n1)"
 [ -n "$LIBCXX_SRC" ] && [ -f "$LIBCXX_SRC" ] \
-  && cp "$LIBCXX_SRC" "$BUNDLE/libcxx/libc++_shared.so" \
+  && cp "$LIBCXX_SRC" "$BUNDLE/libs/libc++_shared.so" \
   || echo "  警告: 未找到 NDK libc++_shared.so，打包阶段需另行提供"
 
-# frpc / libcpprest 为上游预编译件，非本脚本职责；若本地 tools/ 已备好则拷入
-for pair in "tools/frpc:frpc-bin/frpc" "tools/libcpprest.so.2.10:cpprest/libcpprest.so.2.10"; do
-  src="$ROOT/${pair%%:*}"; dst="$BUNDLE/${pair##*:}"
-  if [ -f "$src" ]; then
-    mkdir -p "$(dirname "$dst")"; cp "$src" "$dst"; echo "  已附带 $(basename "$dst")"
-  else
-    echo "  提示: 未找到预编译件 $src（frpc/cpprest 由打包或上游 Release 提供）"
-  fi
-done
+# frpc（可选，若 tools/frpc 存在则打包）
+if [ -f "$ROOT/tools/frpc" ]; then
+  cp "$ROOT/tools/frpc" "$BUNDLE/libs/frpc"
+  echo "  已附带 frpc -> libs/"
+fi
 
 # =============================================================================
 # 汇总
 # =============================================================================
-log "native 构建完成，bundle 内容:"
+log "native 构建完成，bundle 结构:"
+echo "  核心包: server/ (omp-server + components/), libs/, pawn-tools/"
+echo "  插件包: plugins/<name>/ (各插件独立)"
 find "$BUNDLE" -type f | sort | sed 's/^/  /'
 echo
 echo "components-bundle 就绪: $BUNDLE"

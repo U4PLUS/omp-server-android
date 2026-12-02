@@ -74,11 +74,35 @@ jobs:
           path: ~/.conan2
           key: conan2-${{ runner.os }}-${{ github.sha }}
 
-      - name: 上传 components-bundle
+      - name: 打包核心 bundle (server + components + libs + pawn-tools)
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          # 核心包：server/ libs/ pawn-tools/ (不含 plugins/)
+          zip -qr components-bundle-core.zip components-bundle/server components-bundle/libs components-bundle/pawn-tools
+
+      - name: 打包各插件单独 zip
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          if [ -d components-bundle/plugins ]; then
+            for p in components-bundle/plugins/*/; do
+              pname=$(basename "$p")
+              zip -qr "plugin-${pname}.zip" "$p"
+              echo "  创建 plugin-${pname}.zip"
+            done
+          fi
+
+      - name: 上传核心 bundle
         uses: actions/upload-artifact@v4
         with:
-          name: components-bundle
-          path: components-bundle/
+          name: components-bundle-core
+          path: components-bundle-core.zip
+          retention-days: 7
+
+      - name: 上传插件包
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-bundles
+          path: plugin-*.zip
           retention-days: 7
 
       - name: 上传 pawn-requests 依赖构建日志
@@ -102,11 +126,24 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: 下载 components-bundle
+      - name: 下载核心 bundle
         uses: actions/download-artifact@v4
         with:
-          name: components-bundle
-          path: components-bundle/
+          name: components-bundle-core
+          path: .
+
+      - name: 下载插件包
+        uses: actions/download-artifact@v4
+        with:
+          name: plugin-bundles
+          path: .
+
+      - name: 解包核心 bundle 与插件包
+        run: |
+          unzip -q -o components-bundle-core.zip -d .
+          for f in plugin-*.zip; do
+            [ -f "$f" ] && unzip -q -o "$f" -d . || true
+          done
 
       - name: 安装 Android SDK (build-tools + platform)
         uses: android-actions/setup-android@v3
@@ -121,15 +158,10 @@ jobs:
           unzip -q kotlinc.zip -d build/
           echo "KOTLINC_HOME=$GITHUB_WORKSPACE/build/kotlinc" >> "$GITHUB_ENV"
 
-      - name: 打包 APK
+      - name: 打包 APK (包含所有插件)
         run: |
           chmod +x build/build-apk.sh
           ./build/build-apk.sh
-
-      - name: 打包 components-bundle.zip (供下次混合构建复用)
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          zip -qr components-bundle.zip components-bundle
 
       - name: 计算 APK 大小 (用于 Release 说明)
         id: size
@@ -148,11 +180,13 @@ jobs:
           make_latest: false
           body: |
             自动构建（push 到 main 触发）。commit: `${{ github.sha }}`
-            - `omp-server-android.apk` — 完整成品（含 FRPC、pawncc、全部组件）
-            - `components-bundle.zip` — 源码构建产物，供混合模式复用
+            - `omp-server-android.apk` — 完整成品（含 FRPC、pawncc、全部组件+插件）
+            - `components-bundle-core.zip` — 核心包
+            - `plugin-<name>.zip` — 各插件单独包
           files: |
             android-app/build/omp-server-android.apk
-            components-bundle.zip
+            components-bundle-core.zip
+            plugin-*.zip
 
       - name: 上传 APK (PR 场景，仅 artifact)
         if: github.event_name == 'pull_request'
