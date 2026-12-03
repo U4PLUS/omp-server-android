@@ -734,9 +734,9 @@ class MainActivity : Activity() {
         "network.stream_radius" to ("流半径" to ""),
         "network.player_timeout" to ("玩家超时" to ""),
         "pawn" to ("脚本" to ""),
-        "pawn.main_scripts" to ("主脚本" to "自动检测 gamemodes/ 下的 .amx，点击添加或取消"),
-        "pawn.side_scripts" to ("附属脚本" to "自动检测 filterscripts/ 下的 .amx，点击添加或取消"),
-        "pawn.legacy_plugins" to ("传统插件" to "自动检测 plugins/ 下的 .so，点击添加或取消"),
+        "pawn.main_scripts" to ("主脚本" to "自动检测 gamemodes/ 下的 .amx，保存为名称（不带后缀）"),
+        "pawn.side_scripts" to ("附属脚本" to "自动检测 filterscripts/ 下的 .amx，保存为 filterscripts/名称"),
+        "pawn.legacy_plugins" to ("传统插件" to "自动检测 plugins/ 下的 .so，保存为名称（不带后缀）"),
         "rcon" to ("远程控制台" to ""),
         "rcon.enable" to ("启用 RCON" to ""),
         "rcon.password" to ("RCON 密码" to "务必修改默认密码"),
@@ -768,9 +768,21 @@ class MainActivity : Activity() {
         else -> null
     }
 
-    /** 配置里保存的值：脚本存不带扩展名的名字，插件存完整文件名（含 .so）。 */
-    private fun listStoredValue(fileName: String, ext: String): String =
-        if (ext == ".so") fileName else fileName.substringBeforeLast('.')
+    /**
+     * 配置里保存的规范值（均不带扩展名）：
+     *  - gamemodes：文件名，如 simpletdm
+     *  - filterscripts：相对路径，如 filterscripts/anim
+     *  - plugins：文件名，如 mapandreas
+     * open.mp 会自动补 .amx / .so，并按目录加载，所以后缀不需要写。
+     */
+    private fun canonicalListValue(dirName: String, raw: String): String {
+        var v = raw.trim().replace('\\', '/')
+        if (v.isEmpty()) return v
+        if (v.endsWith(".amx", true)) v = v.dropLast(4)
+        if (v.endsWith(".so", true)) v = v.dropLast(3)
+        if (dirName == "filterscripts" && !v.contains('/')) v = "filterscripts/$v"
+        return v
+    }
 
     private fun buildConfigPage(): LinearLayout {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -918,20 +930,22 @@ class MainActivity : Activity() {
         parent.addView(tv(label.ifEmpty { path }, 15f, textC()).apply { setPadding(0, dp(8), 0, dp(2)) })
         if (hint.isNotEmpty()) parent.addView(tv(hint, 12f, dimC()).apply { setPadding(0, 0, 0, dp(6)) })
 
-        val current = (0 until value.length()).map { value.opt(it).toString() }.filter { it.isNotEmpty() }
+        val current = (0 until value.length()).map { value.opt(it).toString() }
+            .filter { it.isNotEmpty() }
+            .map { canonicalListValue(dirName, it) }
         val selected = LinkedHashSet(current)
         cfgLists += CfgList(path, ext, selected)
 
-        // 存储值 -> 显示名；目录里存在的文件优先
+        // 规范值 -> 实际文件名（空串表示目录里找不到）
         val detected = LinkedHashMap<String, String>()
         val dir = File(File(filesDir, "server"), dirName)
         dir.listFiles()?.sortedBy { it.name }?.forEach { f ->
             if (f.isFile && f.name.endsWith(ext, ignoreCase = true)) {
-                detected[listStoredValue(f.name, ext)] = f.name
+                detected[canonicalListValue(dirName, f.name)] = f.name
             }
         }
         // 配置里有、目录里没有的值也列出（标记缺失），避免保存时被悄悄丢掉
-        current.forEach { v -> if (!detected.containsKey(v)) detected[v] = v }
+        current.forEach { v -> if (!detected.containsKey(v)) detected[v] = "" }
 
         if (detected.isEmpty()) {
             parent.addView(tv(L.t("cfg_none_detected") + " ($dirName/)", 12f, dimC()).apply {
@@ -940,8 +954,8 @@ class MainActivity : Activity() {
             return
         }
 
-        for ((stored, display) in detected) {
-            val isDetected = File(dir, display).isFile
+        for ((stored, fileName) in detected) {
+            val isDetected = fileName.isNotEmpty()
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -950,7 +964,7 @@ class MainActivity : Activity() {
                 background = rounded(if (stored in selected) secondaryContainer() else containerHighC(), 14)
             }
             val nameTv = tv(
-                if (isDetected) display else "$display · ${L.t("cfg_file_missing")}",
+                if (isDetected) stored else "$stored · ${L.t("cfg_file_missing")}",
                 13.5f, textC()
             ).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
