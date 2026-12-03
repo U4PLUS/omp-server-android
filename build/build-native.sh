@@ -182,10 +182,9 @@ mkdir -p "$BUNDLE/libs"
 if [ -n "${OMP_PLUGIN_DEPS:-}" ] && [ -f "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" ]; then
   cp "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" "$BUNDLE/libs/libcpprest.so.2.10"
   # 插件里 requests.so 的 DT_NEEDED 是 libcpprest.so；
-  # 旧版布局证明依赖库放 server/plugins/ 旁边最稳（$ORIGIN 可解析）
-  mkdir -p "$BUNDLE/server/libs" "$BUNDLE/server/plugins"
+  # 服务启动时通过 LD_LIBRARY_PATH 指向 server/libs，放到这里即可。
+  mkdir -p "$BUNDLE/server/libs"
   cp "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" "$BUNDLE/server/libs/libcpprest.so"
-  cp "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" "$BUNDLE/server/plugins/libcpprest.so"
   echo "  已附带 libcpprest.so(.2.10) -> libs/ + server/libs/"
 fi
 
@@ -199,10 +198,15 @@ LIBCXX_SRC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/
   -path '*aarch64-linux-android/libc++_shared.so' 2>/dev/null | head -n1)"
 [ -n "$LIBCXX_SRC" ] && [ -f "$LIBCXX_SRC" ] \
   && { cp "$LIBCXX_SRC" "$BUNDLE/libs/libc++_shared.so"; \
-       mkdir -p "$BUNDLE/server/libs" "$BUNDLE/server/plugins"; \
-       cp "$LIBCXX_SRC" "$BUNDLE/server/libs/libc++_shared.so"; \
-       cp "$LIBCXX_SRC" "$BUNDLE/server/plugins/libc++_shared.so"; } \
+       mkdir -p "$BUNDLE/server/libs"; \
+       cp "$LIBCXX_SRC" "$BUNDLE/server/libs/libc++_shared.so"; } \
   || echo "  警告: 未找到 NDK libc++_shared.so，打包阶段需另行提供"
+
+# NDK r27 的 libc++_shared.so 带 DT_AARCH64_BTI_PLT (0x70000001)，
+# bionic 不认识会打印 "unused DT entry ... (ignoring)" 警告；
+# 该标签仅描述 PLT 的 BTI 属性，bionic 本就忽略，移除后行为不变。
+python3 "$ROOT/build/patch-elf-dynamic.py" \
+  "$BUNDLE/libs"/*.so "$BUNDLE/server/libs"/*.so 2>/dev/null || true
 
 # frpc：仓库不存放二进制，CI 内从源码交叉编译（纯 Go，android/arm64）
 if [ ! -f "$ROOT/tools/frpc" ]; then

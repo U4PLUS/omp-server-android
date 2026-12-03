@@ -145,19 +145,22 @@ cp "$SRC/omp-server" "$APP/lib/arm64-v8a/libompserver.so"
 "$BT/llvm-strip" "$APP/lib/arm64-v8a/libpawncc.so" 2>/dev/null || true
 # 运行时库：放到 assets/server/libs/，由服务进程用 LD_LIBRARY_PATH 加载。
 # requests.so 的 DT_NEEDED 是 "libcpprest.so"，因此这里必须用这个名字。
-mkdir -p "$APP/assets/server/libs" "$APP/assets/server/plugins"
+mkdir -p "$APP/assets/server/libs"
 if [ -f "$LIBS_DIR/libcpprest.so.2.10" ]; then
   cp "$LIBS_DIR/libcpprest.so.2.10" "$APP/assets/server/libs/libcpprest.so"
-  cp "$LIBS_DIR/libcpprest.so.2.10" "$APP/assets/server/plugins/libcpprest.so"
   # 兜底 strip：即使 bundle 里的库未瘦身，也不让调试符号进入 APK
   "$BT/llvm-strip" --strip-unneeded "$APP/assets/server/libs/libcpprest.so" 2>/dev/null || true
 fi
 if [ -f "$LIBS_DIR/libc++_shared.so" ]; then
   cp "$LIBS_DIR/libc++_shared.so" "$APP/lib/arm64-v8a/" || true
   cp "$LIBS_DIR/libc++_shared.so" "$APP/assets/server/libs/" || true
-  cp "$LIBS_DIR/libc++_shared.so" "$APP/assets/server/plugins/" || true
 fi
 [ -f "$LIBS_DIR/frpc" ] && cp "$LIBS_DIR/frpc" "$APP/lib/arm64-v8a/libfrpc.so" || true
+# NDK r27 的 libc++_shared.so 带 DT_AARCH64_BTI_PLT (0x70000001)，
+# bionic 不认识会打印 "unused DT entry ... (ignoring)"；该标签仅描述 PLT 的
+# BTI 属性，bionic 本就忽略，移除后行为不变。
+python3 "$ROOT/build/patch-elf-dynamic.py" \
+  "$APP/assets/server/libs/"*.so "$APP/lib/arm64-v8a/"*.so 2>/dev/null || true
 
 # ---- [2/6] kotlinc ----
 log "[2/6] 编译 Kotlin 源码 (kotlinc)"

@@ -731,7 +731,8 @@ class OmpServerService : Service() {
             val libs = File(serverDir, "libs").absolutePath
             val plugins = File(serverDir, "plugins").absolutePath
             val old = pb.environment()["LD_LIBRARY_PATH"]
-            val base = "$plugins:$libs:${applicationInfo.nativeLibraryDir}"
+            // libs/ 优先（App 管理的库版本），plugins/ 兼容旧布局
+            val base = "$libs:$plugins:${applicationInfo.nativeLibraryDir}"
             pb.environment()["LD_LIBRARY_PATH"] = if (old.isNullOrEmpty()) base else "$base:$old"
         } catch (e: Exception) { log("set LD_LIBRARY_PATH failed: ${e.message}") }
     }
