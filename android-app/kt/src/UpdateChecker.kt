@@ -35,6 +35,7 @@ data class UpdateInfo(
 object UpdateChecker {
     private const val PREFS = "omp_prefs"
     private const val KEY_LAST_CHECK = "update_last_check"
+    private const val KEY_IGNORED = "update_ignored_code"
     private const val MIRROR = "https://ghfast.top/"
     private const val REPO = "U4PLUS/omp-server-android"
 
@@ -82,7 +83,9 @@ object UpdateChecker {
                     if (manual) toast(activity, L.t("update_fail"))
                     return@post
                 }
-                if (info.versionCode <= currentVersionCode(activity)) {
+                val ignored = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getLong(KEY_IGNORED, 0L)
+                if (info.versionCode <= currentVersionCode(activity) || info.versionCode <= ignored) {
                     if (manual) toast(activity, L.t("update_none") + " (" + info.versionName + ")")
                     return@post
                 }
@@ -125,13 +128,28 @@ object UpdateChecker {
         return null
     }
 
-    /** 下载并校验；onProgress/onDone 都在主线程回调。 */
-    fun download(activity: Activity, info: UpdateInfo, onProgress: (Int) -> Unit, onDone: (File?) -> Unit) {
+    /** 记住用户选择忽略的版本，之后不再提示。 */
+    fun ignore(activity: Activity, versionCode: Long) {
+        try {
+            activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putLong(KEY_IGNORED, versionCode).commit()
+        } catch (e: Exception) {
+        }
+    }
+
+    /** 下载并校验；useMirror=false 时直连 GitHub。onProgress/onDone 都在主线程回调。 */
+    fun download(
+        activity: Activity,
+        info: UpdateInfo,
+        useMirror: Boolean,
+        onProgress: (Int) -> Unit,
+        onDone: (File?) -> Unit
+    ) {
         pool.execute {
             var conn: HttpURLConnection? = null
             try {
                 var url = info.apkUrl
-                if (url.startsWith("https://github.com/")) url = MIRROR + url
+                if (useMirror && url.startsWith("https://github.com/")) url = MIRROR + url
                 conn = (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 15000
                     readTimeout = 60000

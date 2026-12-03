@@ -1759,26 +1759,44 @@ class MainActivity : Activity() {
         }
         sheet.addView(c)
 
-        val row = LinearLayout(this).apply {
+        // 四个选项：加速站下载 / GitHub 下载 / 暂不更新 / 忽略此版本
+        val row1 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(14), 0, 0)
         }
-        row.addView(actionButton(L.t("update_now"), ButtonStyle.FILLED, "ic_download") {
+        row1.addView(actionButton(L.t("update_mirror"), ButtonStyle.FILLED, "ic_download") {
             d.dismiss()
-            showUpdateProgress(info)
+            showUpdateProgress(info, true)
         }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f) })
-        row.addView(actionButton(L.t("update_later"), ButtonStyle.TEXT, null) {
+        row1.addView(actionButton(L.t("update_github"), ButtonStyle.OUTLINED, "ic_cloud") {
             d.dismiss()
+            showUpdateProgress(info, false)
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(46)
-            ).apply { marginStart = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(8) }
         })
-        sheet.addView(row)
+        sheet.addView(row1)
+
+        val row2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        row2.addView(actionButton(L.t("update_later"), ButtonStyle.TEXT, null) {
+            d.dismiss()
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f) })
+        row2.addView(actionButton(L.t("update_ignore"), ButtonStyle.TEXT, null) {
+            UpdateChecker.ignore(this@MainActivity, info.versionCode)
+            d.dismiss()
+            android.widget.Toast.makeText(
+                this@MainActivity, L.t("update_ignored"), android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(8) }
+        })
+        sheet.addView(row2)
         showSheet(d, sheet)
     }
 
-    private fun showUpdateProgress(info: UpdateInfo) {
+    private fun showUpdateProgress(info: UpdateInfo, useMirror: Boolean) {
         val (d, sheet) = sheet(L.t("update_downloading"))
         d.setCancelable(false)
         val pct = tv("0%", 30f, textC(), true).apply {
@@ -1806,6 +1824,7 @@ class MainActivity : Activity() {
         UpdateChecker.download(
             this,
             info,
+            useMirror,
             onProgress = { p ->
                 bar.progress = p
                 pct.text = "$p%"
