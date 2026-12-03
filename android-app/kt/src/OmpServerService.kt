@@ -555,7 +555,31 @@ class OmpServerService : Service() {
     private fun ensureRequiredAssets(dir: File) {
         copyMissing("server/components", File(dir, "components"))
         copyMissing("server/pawncc", File(dir, "pawncc"))
-        log("ensured required assets (components/pawncc)")
+        // 运行时库必须用 APK 内置版本覆盖：旧版本曾把它拷进 plugins/，
+        // 那些副本未做 DT_AARCH64_BTI_PLT 修补，会让 bionic 打印 unused DT entry。
+        copyAlways("server/libs", File(dir, "libs"))
+        listOf("libc++_shared.so", "libcpprest.so", "libcpprest.so.2.10").forEach { n ->
+            try { File(File(dir, "plugins"), n).delete() } catch (e: Exception) {}
+        }
+        log("ensured required assets (components/pawncc/libs)")
+    }
+
+    /** 用 assets 里的同名文件强制覆盖目标目录（升级 APK 后同步修复过的库）。 */
+    private fun copyAlways(assetDir: String, target: File) {
+        try {
+            val names = assets.list(assetDir) ?: return
+            if (names.isEmpty()) return
+            target.mkdirs()
+            for (name in names) {
+                val out = File(target, name)
+                try {
+                    assets.open("$assetDir/$name").use { input -> FileOutputStream(out).use { os ->
+                        val buf = ByteArray(65536)
+                        while (true) { val n = input.read(buf); if (n <= 0) break; os.write(buf, 0, n) }
+                    } }
+                } catch (e: Exception) { log("copyAlways $name: ${e.message}") }
+            }
+        } catch (e: Exception) { log("copyAlways $assetDir: ${e.message}") }
     }
 
     private fun hasStoragePerm(): Boolean =
