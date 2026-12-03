@@ -179,9 +179,20 @@ log "[3/6] dex 化 (d8)"
 # ---- [4/6] aapt2 ----
 log "[4/6] 资源编译与链接 (aapt2, x86_64)"
 rm -f "$B/app.unaligned.apk" "$B/res.zip"
+MANIFEST="$APP/AndroidManifest.xml"
+# CI 可用 OMP_VERSION_CODE / OMP_VERSION_NAME 覆盖版本号（写临时清单，不改仓库文件）
+if [ -n "${OMP_VERSION_CODE:-}" ] || [ -n "${OMP_VERSION_NAME:-}" ]; then
+  MANIFEST="$B/AndroidManifest.xml"
+  cp "$APP/AndroidManifest.xml" "$MANIFEST"
+  [ -n "${OMP_VERSION_CODE:-}" ] && sed -i -E \
+    "s/android:versionCode=\"[0-9]+\"/android:versionCode=\"${OMP_VERSION_CODE}\"/" "$MANIFEST"
+  [ -n "${OMP_VERSION_NAME:-}" ] && sed -i -E \
+    "s/android:versionName=\"[^\"]*\"/android:versionName=\"${OMP_VERSION_NAME}\"/" "$MANIFEST"
+  echo "  版本覆盖: code=${OMP_VERSION_CODE:-默认} name=${OMP_VERSION_NAME:-默认}"
+fi
 "$BT/aapt2" compile --dir "$APP/res" -o "$B/res.zip"
 "$BT/aapt2" link -o "$B/app.unaligned.apk" \
-  --manifest "$APP/AndroidManifest.xml" \
+  --manifest "$MANIFEST" \
   -I "$PLATFORM_JAR" -A "$APP/assets" -R "$B/res.zip" \
   --auto-add-overlay
 

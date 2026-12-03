@@ -167,6 +167,7 @@ class MainActivity : Activity() {
             root.addView(buildBottomNav())
             setContentView(root)
             showPage(0)
+            UpdateChecker.autoCheck(this)
         } catch (t: Throwable) {
             android.util.Log.e("omp-ui", "MAIN UI FAILED", t)
             throw t
@@ -1280,6 +1281,20 @@ class MainActivity : Activity() {
 
             addView(tv(L.t("mcp_hint"), 11f, dimC()).apply { setPadding(0, dp(8), 0, 0) })
             refreshMcpUi()
+        })
+
+        // 检查更新
+        content.addView(sectionCard(L.t("update_title")) {
+            addView(tv("v" + UpdateChecker.currentVersionName(this@MainActivity) +
+                " (" + UpdateChecker.currentVersionCode(this@MainActivity) + ")", 13f, dimC()))
+            addView(actionButton(L.t("update_check"), ButtonStyle.OUTLINED, "ic_refresh") {
+                UpdateChecker.check(this@MainActivity, true)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)
+                ).apply { topMargin = dp(10) }
+            })
+            addView(tv(L.t("update_hint"), 11f, dimC()).apply { setPadding(0, dp(8), 0, 0) })
         })
 
         // 关于

@@ -253,10 +253,47 @@ jobs:
           unzip -q kotlinc.zip -d build/
           echo "KOTLINC_HOME=$GITHUB_WORKSPACE/build/kotlinc" >> "$GITHUB_ENV"
 
+      - name: 计算本次构建版本号
+        run: |
+          # versionCode 用 2020-01-01 起的秒数：单调递增，且不会像 run_number 那样跨 workflow 冲突
+          VC=$(( $(date +%s) - 1577836800 ))
+          VN="2.13.10-${GITHUB_RUN_NUMBER}"
+          echo "OMP_VERSION_CODE=$VC" >> "$GITHUB_ENV"
+          echo "OMP_VERSION_NAME=$VN" >> "$GITHUB_ENV"
+          echo "versionCode=$VC versionName=$VN"
+
       - name: 打包 APK (仅核心组件，插件不入包)
         run: |
           chmod +x build/build-apk.sh
           ./build/build-apk.sh
+
+      - name: 生成 version.json (版本检查) + APK 校验值
+        env:
+          TAG: ${{ needs.changes.outputs.tag }}
+        run: |
+          python3 - "$TAG" <<'PY'
+          import hashlib, json, os, sys, datetime
+          apk = "android-app/build/omp-server-android.apk"
+          h = hashlib.sha256()
+          with open(apk, "rb") as f:
+              for chunk in iter(lambda: f.read(1048576), b""):
+                  h.update(chunk)
+          tag = sys.argv[1]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          data = {
+              "versionCode": int(os.environ["OMP_VERSION_CODE"]),
+              "versionName": os.environ["OMP_VERSION_NAME"],
+              "tag": tag,
+              "commit": os.environ["GITHUB_SHA"],
+              "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/omp-server-android.apk",
+              "apkSize": os.path.getsize(apk),
+              "sha256": h.hexdigest(),
+              "notes": "commit " + os.environ["GITHUB_SHA"][:7],
+              "publishedAt": datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z",
+          }
+          json.dump(data, open("version.json", "w"), ensure_ascii=False, indent=2)
+          print(open("version.json").read())
+          PY
 
       - name: 计算 APK 大小 (用于 Release 说明)
         id: size
@@ -282,6 +319,7 @@ jobs:
             android-app/build/omp-server-android.apk
             components-bundle-core.zip
             plugin-*.zip
+            version.json
 
       - name: 上传 APK (PR 场景，仅 artifact)
         if: github.event_name == 'pull_request'
