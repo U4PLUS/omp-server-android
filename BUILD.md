@@ -65,6 +65,10 @@ export KOTLINC_HOME=/path/to/kotlinc
     - 运行时依赖库（libcpprest.so、libc++_shared.so）→ `server/libs/`，
       服务启动时已把该目录加入 `LD_LIBRARY_PATH`（**不要**放进 `components/`，
       否则会被当成组件扫描并报错）
+  - **官方组件随 App 升级自动替换**：构建时生成 `server/components.manifest`
+    （文件名 + sha256），APK 打到 `assets/server/components.manifest`；服务每次启动会按清单
+    **强制覆盖**这些内置组件（同步上游 open.mp 修复），清单之外的文件（用户自加）保持不动。
+    旧包没有清单时退回“只补缺失文件”的行为。
 - **frpc / libcpprest / libc++_shared**：frpc 从 Go 源码构建，libcpprest 由 pawn-requests
   依赖链编译并 strip，libc++_shared 取自 NDK；APK 里统一放 `assets/server/libs/`。
 
