@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.AssetManager
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.IBinder
 import org.json.JSONArray
 import org.json.JSONObject
@@ -61,7 +63,7 @@ class OmpServerService : Service() {
         loadFrpcState()
         // 服务创建时自动启动 FTP / MCP（若设置页开关开着）；独立于 omp-server 是否运行
         Thread { startFtpServer() }.start()
-        Thread { applyMcpConfig() }.start()
+        Thread { applyMcpConfig(null) }.start()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -70,8 +72,8 @@ class OmpServerService : Service() {
                 stopServer()
                 log("Stopped by user.")
                 // MCP / FTP 独立于 omp-server：只要它们还开着，就保持前台服务运行
-                val keep = mcpPrefs().getBoolean("mcp_enabled", false) || ftpServer != null
-                if (!keep) stopSelf()
+                val keep = mcpPrefs().getBoolean("mcp_enabled", false) || ftpServer != null || frpcOn
+                if (!keep) scheduleIdleStop()
                 else if (mcpServer?.running == true) {
                     try { startForeground(1, buildNotification("MCP: http://${localIp()}:$mcpPort/mcp")) } catch (e: Exception) {}
                 }
@@ -81,7 +83,7 @@ class OmpServerService : Service() {
             ACTION_FRPC_START -> { startForeground(1, buildNotification("FRP starting...")); thread { startFrpc() }; return START_STICKY }
             ACTION_FRPC_STOP -> { stopFrpc(); log("FRP stopped by user."); return START_STICKY }
             ACTION_FTP_TOGGLE -> { thread { startFtpServer() }; return START_STICKY }
-            ACTION_MCP_APPLY -> { thread { applyMcpConfig() }; return START_STICKY }
+            ACTION_MCP_APPLY -> { thread { applyMcpConfig(intent) }; return START_STICKY }
             else -> {
                 if (serverProc?.isAlive == true) { log("Server already running."); return START_STICKY }
                 startForeground(1, buildNotification("Starting..."))
@@ -644,9 +646,21 @@ class OmpServerService : Service() {
     private fun mcpPrefs() = getSharedPreferences("omp", Context.MODE_PRIVATE)
 
     @Synchronized
-    private fun applyMcpConfig() {
+    private fun applyMcpConfig(intent: Intent?) {
         val prefs = mcpPrefs()
-        val enabled = prefs.getBoolean("mcp_enabled", false)
+        // 把 UI 传来的设置同步落到本进程的 prefs，服务下次重建时也能拿到
+        if (intent != null && intent.hasExtra("mcp_enabled")) {
+            prefs.edit()
+                .putBoolean("mcp_enabled", intent.getBooleanExtra("mcp_enabled", false))
+                .putInt("mcp_port", intent.getIntExtra("mcp_port", 8765))
+                .putString("mcp_token", intent.getStringExtra("mcp_token").orEmpty())
+                .commit()
+        }
+        // 跨进程：UI 进程与 :server 进程各有 SharedPreferences 缓存，
+        // 因此开关状态优先从 Intent extras 取，保证点击后立即生效。
+        val enabled = if (intent?.hasExtra("mcp_enabled") == true)
+            intent.getBooleanExtra("mcp_enabled", false)
+        else prefs.getBoolean("mcp_enabled", false)
         if (!enabled) {
             try { mcpServer?.stop() } catch (e: Exception) {}
             mcpServer = null
@@ -655,16 +669,20 @@ class OmpServerService : Service() {
             log("MCP disabled")
             if (serverProc?.isAlive != true) {
                 try { stopForeground(true) } catch (e: Exception) {}
-                if (ftpServer == null) stopSelf()
+                scheduleIdleStop()
             }
             return
         }
-        var token = prefs.getString("mcp_token", "").orEmpty()
+        var token = if (intent?.hasExtra("mcp_token") == true)
+            intent.getStringExtra("mcp_token").orEmpty()
+        else prefs.getString("mcp_token", "").orEmpty()
         if (token.isEmpty()) {
             token = McpServer.generateToken()
             prefs.edit().putString("mcp_token", token).apply()
         }
-        val port = prefs.getInt("mcp_port", 8765)
+        val port = if (intent?.hasExtra("mcp_port") == true)
+            intent.getIntExtra("mcp_port", 8765)
+        else prefs.getInt("mcp_port", 8765)
         // 已在监听同一端口与密钥：无需重启
         if (mcpServer?.running == true && port == mcpPort && token == mcpToken) return
         try { mcpServer?.stop() } catch (e: Exception) {}
@@ -672,6 +690,7 @@ class OmpServerService : Service() {
         val srv = McpServer(port, token, McpTools(mcpHost), ::log)
         try {
             srv.start()
+            cancelIdleStop()
             mcpServer = srv
             mcpPort = port
             mcpToken = token
@@ -685,6 +704,22 @@ class OmpServerService : Service() {
             notifyLog("MCP failed: $e")
         }
     }
+
+    // 服务空闲时延迟停止：避免 onCreate 里的 MCP 初始化线程抢先 stopSelf()，
+    // 把刚通过 startService 发来的 FRP/MCP 启动命令所在的进程一起杀掉。
+    private val idleHandler = Handler(Looper.getMainLooper())
+    private val idleStop = Runnable {
+        val mcpOn = mcpServer?.running == true
+        if (serverProc?.isAlive != true && !mcpOn && ftpServer == null && !frpcOn) {
+            try { stopForeground(true) } catch (e: Exception) {}
+            stopSelf()
+        }
+    }
+    private fun scheduleIdleStop(delayMs: Long = 4000) {
+        idleHandler.removeCallbacks(idleStop)
+        idleHandler.postDelayed(idleStop, delayMs)
+    }
+    private fun cancelIdleStop() = idleHandler.removeCallbacks(idleStop)
 
     /**
      * 让 omp-server 能 dlopen 插件依赖的运行时库：libc++_shared.so / libcpprest.so。

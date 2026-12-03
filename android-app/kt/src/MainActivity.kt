@@ -908,7 +908,7 @@ class MainActivity : Activity() {
         content.addView(sectionCard(L.t("mcp_title")) {
             addView(switchRow(L.t("mcp_enable"), L.t("mcp_enable_desc"), prefs.getBoolean("mcp_enabled", false)) { on ->
                 if (on) ensureMcpToken()
-                prefs.edit().putBoolean("mcp_enabled", on).apply()
+                prefs.edit().putBoolean("mcp_enabled", on).commit()
                 mcpKeyVisible = false
                 refreshMcpUi()
                 applyMcpToService()
@@ -1278,7 +1278,7 @@ class MainActivity : Activity() {
         var t = prefs.getString("mcp_token", "").orEmpty()
         if (t.isEmpty()) {
             t = McpServer.generateToken()
-            prefs.edit().putString("mcp_token", t).apply()
+            prefs.edit().putString("mcp_token", t).commit()
         }
         return t
     }
@@ -1309,11 +1309,11 @@ class MainActivity : Activity() {
             return
         }
         if (!prefs.getBoolean("mcp_enabled", false)) {
-            prefs.edit().putInt("mcp_port", v).apply()
+            prefs.edit().putInt("mcp_port", v).commit()
             refreshMcpUi()
             return
         }
-        prefs.edit().putInt("mcp_port", v).apply()
+        prefs.edit().putInt("mcp_port", v).commit()
         refreshMcpUi()
         applyMcpToService()
     }
@@ -1324,7 +1324,7 @@ class MainActivity : Activity() {
             .setMessage(L.t("mcp_rotate_confirm"))
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(L.t("mcp_rotate")) { _, _ ->
-                prefs.edit().putString("mcp_token", McpServer.generateToken()).apply()
+                prefs.edit().putString("mcp_token", McpServer.generateToken()).commit()
                 mcpKeyVisible = true
                 refreshMcpUi()
                 if (prefs.getBoolean("mcp_enabled", false)) applyMcpToService()
@@ -1335,7 +1335,13 @@ class MainActivity : Activity() {
     /** 把当前 MCP 设置推给后台服务（服务内部会重启监听）。 */
     private fun applyMcpToService() {
         try {
-            val i = Intent(this, OmpServerService::class.java).setAction(OmpServerService.ACTION_MCP_APPLY)
+            // 服务在 :server 独立进程，SharedPreferences 缓存不共享，
+            // 因此把当前设置随 Intent 一起传过去，开关能立即生效。
+            val i = Intent(this, OmpServerService::class.java)
+                .setAction(OmpServerService.ACTION_MCP_APPLY)
+                .putExtra("mcp_enabled", prefs.getBoolean("mcp_enabled", false))
+                .putExtra("mcp_port", prefs.getInt("mcp_port", 8765))
+                .putExtra("mcp_token", ensureMcpToken())
             startService(i)
         } catch (e: Exception) {
             try {
