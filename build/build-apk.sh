@@ -113,14 +113,21 @@ if [ -n "$PLUGINS_TO_INCLUDE" ] && [ -d "$PLUGINS_DIR" ]; then
     IFS=',' read -ra PLUGIN_LIST <<< "$PLUGINS_TO_INCLUDE"
   fi
   log "[1b] 复制选定插件到 assets: ${PLUGIN_LIST[*]}"
+  mkdir -p "$APP/assets/server/plugins"
   for pname in "${PLUGIN_LIST[@]}"; do
     pdir="$PLUGINS_DIR/$pname"
     if [ -d "$pdir" ]; then
+      # 传统 SA-MP 插件（mapandreas / pawn-requests）必须放 plugins/，
+      # open.mp 原生组件的移植插件放 components/。
+      case "$pname" in
+        mapandreas|pawn-requests) dest="$APP/assets/server/plugins" ;;
+        *) dest="$APP/assets/server/components" ;;
+      esac
       for so in "$pdir"/*.so; do
         [ -f "$so" ] || continue
-        cp "$so" "$APP/assets/server/components/"
-        "$BT/llvm-strip" "$APP/assets/server/components/$(basename "$so")" 2>/dev/null || true
-        echo "    + $(basename "$so") ($pname)"
+        cp "$so" "$dest/"
+        "$BT/llvm-strip" "$dest/$(basename "$so")" 2>/dev/null || true
+        echo "    + $(basename "$so") ($pname -> $(basename "$dest")/)"
       done
     fi
   done
@@ -136,13 +143,16 @@ cp "$SRC/omp-server" "$APP/lib/arm64-v8a/libompserver.so"
 [ -f "$PAWNTOOLS/pawncc" ] && cp "$PAWNTOOLS/pawncc" "$APP/lib/arm64-v8a/libpawncc.so" || true
 [ -f "$PAWNTOOLS/libpawnc.so" ] && cp "$PAWNTOOLS/libpawnc.so" "$APP/lib/arm64-v8a/libpawnc.so" || true
 "$BT/llvm-strip" "$APP/lib/arm64-v8a/libpawncc.so" 2>/dev/null || true
-# 从 libs/ 目录复制运行时库
+# 运行时库：放到 assets/server/libs/，由服务进程用 LD_LIBRARY_PATH 加载。
+# requests.so 的 DT_NEEDED 是 "libcpprest.so"，因此这里必须用这个名字。
+mkdir -p "$APP/assets/server/libs"
 if [ -f "$LIBS_DIR/libcpprest.so.2.10" ]; then
-  cp "$LIBS_DIR/libcpprest.so.2.10" "$APP/lib/arm64-v8a/"
+  cp "$LIBS_DIR/libcpprest.so.2.10" "$APP/assets/server/libs/libcpprest.so"
   # 兜底 strip：即使 bundle 里的库未瘦身，也不让调试符号进入 APK
-  "$BT/llvm-strip" --strip-unneeded "$APP/lib/arm64-v8a/libcpprest.so.2.10" 2>/dev/null || true
+  "$BT/llvm-strip" --strip-unneeded "$APP/assets/server/libs/libcpprest.so" 2>/dev/null || true
 fi
 [ -f "$LIBS_DIR/libc++_shared.so" ] && cp "$LIBS_DIR/libc++_shared.so" "$APP/lib/arm64-v8a/" || true
+[ -f "$LIBS_DIR/libc++_shared.so" ] && cp "$LIBS_DIR/libc++_shared.so" "$APP/assets/server/libs/" || true
 [ -f "$LIBS_DIR/frpc" ] && cp "$LIBS_DIR/frpc" "$APP/lib/arm64-v8a/libfrpc.so" || true
 
 # ---- [2/6] kotlinc ----

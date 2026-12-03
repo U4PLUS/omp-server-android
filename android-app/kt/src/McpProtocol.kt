@@ -34,8 +34,10 @@ Guidelines:
 - `logs_tail` reads the server console log; use `grep` / `level` to narrow results.
 - `fs_read` returns at most `limit` lines (default 500); use `offset` to page through large files.
 - `config_set` automatically backs up config.json before writing; `config_restore` reverts to a backup.
-- `plugins_list` shows both `components/` (component plugins) and `plugins/` (legacy SA-MP plugins) with ELF architecture.
-- After changing config.json or plugins, tell the user a server restart is required to apply changes.
+- `plugins_list` shows both `components/` (open.mp components) and `plugins/` (legacy SA-MP plugins) with ELF architecture.
+- open.mp rules: native components go in `components/`; classic SA-MP plugins (e.g. mapandreas, requests) go in `plugins/` and must also be listed in config.json `pawn.legacy_plugins`; runtime libraries (libcpprest.so, libc++_shared.so) belong in `libs/` (already on LD_LIBRARY_PATH), never in `components/`.
+- `config_get` returns {path,bytes,content}; when writing with `config_set`, pass the raw JSON text in the `json` argument (not the whole config_get object).
+- After changing config.json, plugins or components, tell the user a server restart is required to apply changes.
 """.trimIndent()
 
     fun handle(req: JSONObject, tools: McpTools): JSONObject? {

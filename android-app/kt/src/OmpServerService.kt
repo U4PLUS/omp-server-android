@@ -231,6 +231,7 @@ class OmpServerService : Service() {
         try {
             val pb = ProcessBuilder("/system/bin/sh", "-c", "exec '$p' 2>&1")
             pb.directory(dir)
+            applyRuntimeLibPath(pb, dir)
             serverProc = pb.start()
             log("DIAG sh-exec process started, waiting 2s...")
             val exited = serverProc!!.waitFor(2, TimeUnit.SECONDS)
@@ -276,6 +277,7 @@ class OmpServerService : Service() {
             val pb = ProcessBuilder(path)
             pb.directory(dir)
             pb.redirectErrorStream(true)
+            applyRuntimeLibPath(pb, dir)
             serverLogOut?.let { pb.redirectOutput(it) }
             serverProc = pb.start()
             log("Launched: $path")
@@ -663,6 +665,21 @@ class OmpServerService : Service() {
             log("MCP start failed on port $port: $e")
             notifyLog("MCP failed: $e")
         }
+    }
+
+    /**
+     * 让 omp-server 能 dlopen 插件依赖的运行时库：libc++_shared.so / libcpprest.so。
+     * 这些库不在 components/（会被当成组件扫描），而是放在 server/libs/，
+     * 通过 LD_LIBRARY_PATH 加入动态链接器搜索路径。
+     */
+    private fun applyRuntimeLibPath(pb: ProcessBuilder, serverDir: File) {
+        try {
+            val libs = File(serverDir, "libs").absolutePath
+            val old = pb.environment()["LD_LIBRARY_PATH"]
+            pb.environment()["LD_LIBRARY_PATH"] =
+                if (old.isNullOrEmpty()) "$libs:${applicationInfo.nativeLibraryDir}"
+                else "$libs:${applicationInfo.nativeLibraryDir}:$old"
+        } catch (e: Exception) { log("set LD_LIBRARY_PATH failed: ${e.message}") }
     }
 
     private fun localIp(): String {

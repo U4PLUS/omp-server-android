@@ -55,9 +55,15 @@ export KOTLINC_HOME=/path/to/kotlinc
     如需本地构建，先填充各自 `lib/` 目录或设置对应环境变量（见插件脚本注释）。
   - **插件与核心分离**：每个插件输出到 `components-bundle/plugins/<name>/`，CI 打成独立
     `plugin-<name>.zip`；**APK 默认只含内置组件，不含第三方插件**。
-  - 设备上安装插件：解包对应 `plugin-<name>.zip`，在 App 的「文件」页进入
-    `server/components/` 上传其中的 `.so` 即可（依赖库已在 APK 的 native lib 目录）。
-- **frpc / libcpprest / libc++_shared**：上游预编译件 / NDK 自带，不参与源码构建。
+  - 设备上安装插件（也可用 MCP 的 `fs_upload` 传 base64）：
+    - **open.mp 组件**（filemanager、sscanf、sampvoice、streamer）→ `server/components/`
+    - **传统 SA-MP 插件**（mapandreas、pawn-requests）→ `server/plugins/`，
+      并把文件名加入 `config.json` 的 `pawn.legacy_plugins`（如 `["mapandreas.so","requests.so"]`）
+    - 运行时依赖库（libcpprest.so、libc++_shared.so）→ `server/libs/`，
+      服务启动时已把该目录加入 `LD_LIBRARY_PATH`（**不要**放进 `components/`，
+      否则会被当成组件扫描并报错）
+- **frpc / libcpprest / libc++_shared**：frpc 从 Go 源码构建，libcpprest 由 pawn-requests
+  依赖链编译并 strip，libc++_shared 取自 NDK；APK 里统一放 `assets/server/libs/`。
 
 ## 关键环境变量
 

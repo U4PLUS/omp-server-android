@@ -181,7 +181,10 @@ mkdir -p "$BUNDLE/libs"
 # libcpprest.so.2.10
 if [ -n "${OMP_PLUGIN_DEPS:-}" ] && [ -f "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" ]; then
   cp "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" "$BUNDLE/libs/libcpprest.so.2.10"
-  echo "  已附带 libcpprest.so.2.10 -> libs/"
+  # 插件里 requests.so 的 DT_NEEDED 是 libcpprest.so，额外放一份到 server/libs
+  mkdir -p "$BUNDLE/server/libs"
+  cp "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" "$BUNDLE/server/libs/libcpprest.so"
+  echo "  已附带 libcpprest.so(.2.10) -> libs/ + server/libs/"
 fi
 
 # =============================================================================
@@ -193,7 +196,8 @@ LIBCXX_SRC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/
 [ -f "$LIBCXX_SRC" ] || LIBCXX_SRC="$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" \
   -path '*aarch64-linux-android/libc++_shared.so' 2>/dev/null | head -n1)"
 [ -n "$LIBCXX_SRC" ] && [ -f "$LIBCXX_SRC" ] \
-  && cp "$LIBCXX_SRC" "$BUNDLE/libs/libc++_shared.so" \
+  && { cp "$LIBCXX_SRC" "$BUNDLE/libs/libc++_shared.so"; \
+       mkdir -p "$BUNDLE/server/libs"; cp "$LIBCXX_SRC" "$BUNDLE/server/libs/libc++_shared.so"; } \
   || echo "  警告: 未找到 NDK libc++_shared.so，打包阶段需另行提供"
 
 # frpc：仓库不存放二进制，CI 内从源码交叉编译（纯 Go，android/arm64）
