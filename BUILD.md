@@ -125,11 +125,11 @@ App 内置 MCP（Model Context Protocol）服务端，局域网内的 AI 客户�
 
 ```json
 {
-  "versionCode": 218449345,
-  "versionName": "2.13.10",
-  "tag": "v2.13.10",
+  "versionCode": 1000000080,
+  "versionName": "2026.12.3-dev.80",
+  "tag": "pre-release",
   "commit": "…",
-  "apkUrl": "https://github.com/U4PLUS/omp-server-android/releases/download/v2.13.10/omp-server-android.apk",
+  "apkUrl": "https://github.com/U4PLUS/omp-server-android/releases/download/pre-release/omp-server-android.apk",
   "apkSize": 23191498,
   "sha256": "…",
   "notes": "…",
@@ -137,9 +137,11 @@ App 内置 MCP（Model Context Protocol）服务端，局域网内的 AI 客户�
 }
 ```
 
-- `versionCode` 由 CI 按「2020-01-01 起的秒数」生成，天然单调递增；`build-apk.sh` 用 `OMP_VERSION_CODE` / `OMP_VERSION_NAME` 覆盖清单里的版本号（写临时清单，不改仓库文件）。
+- 版本号采用**日历序列**：正式版 `2026.12.3`（tag `v2026.12.3`），日常构建 `2026.12.3-dev.<构建号>`。
+- `versionCode` = `1000000000 + GITHUB_RUN_NUMBER`，单调递增且高于旧的 2.13.x（约 2.18 亿），可直接覆盖升级；`build-apk.sh` 用 `OMP_VERSION_CODE` / `OMP_VERSION_NAME` 覆盖清单里的版本号（写临时清单，不改仓库文件）。
 - App 检查顺序：`releases/latest/download/version.json`（正式 Release）→ 失败则回退 `releases/download/pre-release/version.json`，均经 `ghfast.top` 加速。
-- 有新版且 `versionCode` 更大时弹窗；确认后下载 APK，校验 `sha256`，再用 `PackageInstaller` 交给系统安装器（`REQUEST_INSTALL_PACKAGES`，无需 FileProvider）。
+- 有新版且 `versionCode` 更大时弹出 Material 风格面板，提供四个选项：**加速站下载 / GitHub 下载 / 暂不更新 / 忽略此版本**（忽略后同版本不再提示）。
+- 下载完成后校验 `sha256`，再用 `PackageInstaller` 交给系统安装器（`REQUEST_INSTALL_PACKAGES`，无需 FileProvider）。
 - 设置页「版本更新」卡片可手动检查；启动时每 24 小时静默检查一次。
-- 正式发布：`Actions → release → Run workflow`，填入 tag（如 `v2.13.10`）；会全量构建 native 并发布为非预发布 Release，`make_latest: true`。
+- 正式发布：`Actions → release → Run workflow`，填入日历版本 tag（如 `v2026.12.3`）；会全量构建 native 并发布为非预发布 Release，`make_latest: true`。
 - 常规 push 仍更新 `pre-release` / `pre-release-dev` 预发布。
