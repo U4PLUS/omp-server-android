@@ -44,6 +44,11 @@ jobs:
         with:
           packages: 'ndk;${{ env.NDK_VERSION }} build-tools;${{ env.BUILD_TOOLS }} platforms;${{ env.PLATFORM }}'
 
+      - name: 安装 Go (从源码编译 frpc)
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+
       - name: 定位 NDK 路径
         run: |
           NDK_PATH="$(ls -d "$ANDROID_SDK_ROOT"/ndk/* | head -n1)"
@@ -80,7 +85,8 @@ jobs:
         env:
           ANDROID_NDK_HOME: "$ANDROID_NDK_HOME"
         run: |
-          chmod +x build/build-native.sh
+          chmod +x build/build-native.sh build/fetch-plugin-deps.sh
+          ./build/fetch-plugin-deps.sh
           ./build/build-native.sh
 
       - name: 保存 Conan 缓存
