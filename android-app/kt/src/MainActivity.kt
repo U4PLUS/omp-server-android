@@ -690,7 +690,11 @@ class MainActivity : Activity() {
 
     private data class CfgEntry(val path: String, val kind: String, val edit: EditText?, val sw: Switch?)
 
+    /** 文件列表型配置（gamemodes / filterscripts / plugins）：值来自目录扫描，点击添加/取消。 */
+    private class CfgList(val path: String, val ext: String, val selected: MutableSet<String>)
+
     private val cfgEntries = mutableListOf<CfgEntry>()
+    private val cfgLists = mutableListOf<CfgList>()
     private var cfgRoot: JSONObject? = null
     private var cfgBox: LinearLayout? = null
 
@@ -730,9 +734,9 @@ class MainActivity : Activity() {
         "network.stream_radius" to ("流半径" to ""),
         "network.player_timeout" to ("玩家超时" to ""),
         "pawn" to ("脚本" to ""),
-        "pawn.main_scripts" to ("主脚本" to "多个用英文逗号分隔，如 simpletdm"),
-        "pawn.side_scripts" to ("附属脚本" to "多个用英文逗号分隔"),
-        "pawn.legacy_plugins" to ("传统插件" to "多个用英文逗号分隔，如 mapandreas.so,requests.so"),
+        "pawn.main_scripts" to ("主脚本" to "自动检测 gamemodes/ 下的 .amx，点击添加或取消"),
+        "pawn.side_scripts" to ("附属脚本" to "自动检测 filterscripts/ 下的 .amx，点击添加或取消"),
+        "pawn.legacy_plugins" to ("传统插件" to "自动检测 plugins/ 下的 .so，点击添加或取消"),
         "rcon" to ("远程控制台" to ""),
         "rcon.enable" to ("启用 RCON" to ""),
         "rcon.password" to ("RCON 密码" to "务必修改默认密码"),
@@ -755,6 +759,18 @@ class MainActivity : Activity() {
         cfgDocs[path]?.let { return it }
         return path.substringAfterLast('.') to ""
     }
+
+    /** 需要“目录扫描 + 点击添加”的列表型配置：path -> (子目录, 扩展名)。 */
+    private fun listSpec(path: String): Pair<String, String>? = when (path) {
+        "pawn.main_scripts" -> "gamemodes" to ".amx"
+        "pawn.side_scripts" -> "filterscripts" to ".amx"
+        "pawn.legacy_plugins" -> "plugins" to ".so"
+        else -> null
+    }
+
+    /** 配置里保存的值：脚本存不带扩展名的名字，插件存完整文件名（含 .so）。 */
+    private fun listStoredValue(fileName: String, ext: String): String =
+        if (ext == ".so") fileName else fileName.substringBeforeLast('.')
 
     private fun buildConfigPage(): LinearLayout {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -791,6 +807,7 @@ class MainActivity : Activity() {
         val box = cfgBox ?: return
         box.removeAllViews()
         cfgEntries.clear()
+        cfgLists.clear()
         cfgRoot = null
 
         val f = File(File(filesDir, "server"), "config.json")
@@ -865,6 +882,12 @@ class MainActivity : Activity() {
             return
         }
 
+        val spec = listSpec(path)
+        if (spec != null && value is JSONArray) {
+            addListField(value, path, parent, label, hint, spec.first, spec.second)
+            return
+        }
+
         parent.addView(tv(label.ifEmpty { path }, 15f, textC()).apply { setPadding(0, dp(8), 0, dp(2)) })
         if (hint.isNotEmpty()) parent.addView(tv(hint, 12f, dimC()).apply { setPadding(0, 0, 0, dp(4)) })
 
@@ -887,6 +910,73 @@ class MainActivity : Activity() {
         }
         parent.addView(edit, lp(marginBottom = 4))
         cfgEntries += CfgEntry(path, kind, edit, null)
+    }
+
+    /** gamemodes / filterscripts / plugins 列表：扫描目录生成可选项，点击即添加/取消。 */
+    private fun addListField(value: JSONArray, path: String, parent: LinearLayout, label: String, hint: String,
+                             dirName: String, ext: String) {
+        parent.addView(tv(label.ifEmpty { path }, 15f, textC()).apply { setPadding(0, dp(8), 0, dp(2)) })
+        if (hint.isNotEmpty()) parent.addView(tv(hint, 12f, dimC()).apply { setPadding(0, 0, 0, dp(6)) })
+
+        val current = (0 until value.length()).map { value.opt(it).toString() }.filter { it.isNotEmpty() }
+        val selected = LinkedHashSet(current)
+        cfgLists += CfgList(path, ext, selected)
+
+        // 存储值 -> 显示名；目录里存在的文件优先
+        val detected = LinkedHashMap<String, String>()
+        val dir = File(File(filesDir, "server"), dirName)
+        dir.listFiles()?.sortedBy { it.name }?.forEach { f ->
+            if (f.isFile && f.name.endsWith(ext, ignoreCase = true)) {
+                detected[listStoredValue(f.name, ext)] = f.name
+            }
+        }
+        // 配置里有、目录里没有的值也列出（标记缺失），避免保存时被悄悄丢掉
+        current.forEach { v -> if (!detected.containsKey(v)) detected[v] = v }
+
+        if (detected.isEmpty()) {
+            parent.addView(tv(L.t("cfg_none_detected") + " ($dirName/)", 12f, dimC()).apply {
+                setPadding(dp(4), dp(6), 0, dp(4))
+            })
+            return
+        }
+
+        for ((stored, display) in detected) {
+            val isDetected = File(dir, display).isFile
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                layoutParams = lp(marginBottom = 6)
+                background = rounded(if (stored in selected) secondaryContainer() else containerHighC(), 14)
+            }
+            val nameTv = tv(
+                if (isDetected) display else "$display · ${L.t("cfg_file_missing")}",
+                13.5f, textC()
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                isSingleLine = true
+            }
+            val badge = tv(
+                L.t(if (stored in selected) "cfg_selected" else "cfg_add"),
+                12f, if (stored in selected) accentC() else dimC(), true
+            )
+            row.addView(nameTv)
+            row.addView(badge)
+            row.isClickable = true
+            row.setOnClickListener {
+                if (selected.remove(stored)) {
+                    row.background = rounded(containerHighC(), 14)
+                    badge.text = L.t("cfg_add")
+                    badge.setTextColor(dimC())
+                } else {
+                    selected.add(stored)
+                    row.background = rounded(secondaryContainer(), 14)
+                    badge.text = L.t("cfg_selected")
+                    badge.setTextColor(accentC())
+                }
+            }
+            parent.addView(row)
+        }
     }
 
     private fun saveConfig() {
@@ -924,6 +1014,20 @@ class MainActivity : Activity() {
                 dot(L.t("cfg_bad_number") + e.path)
                 return
             }
+        }
+
+        for (l in cfgLists) {
+            val key = l.path.substringAfterLast('.')
+            val parentPath = l.path.substringBeforeLast('.', "")
+            var target = out
+            if (parentPath.isNotEmpty()) {
+                for (part in parentPath.split('.')) {
+                    target = target.optJSONObject(part) ?: JSONObject().also { target.put(part, it) }
+                }
+            }
+            val arr = JSONArray()
+            l.selected.forEach { arr.put(it) }
+            target.put(key, arr)
         }
 
         val dir = File(filesDir, "server")
