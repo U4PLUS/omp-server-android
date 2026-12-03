@@ -168,6 +168,7 @@ class MainActivity : Activity() {
             setContentView(root)
             showPage(0)
             UpdateChecker.autoCheck(this) { showUpdateSheet(it) }
+            maybeShowDisclaimer()
         } catch (t: Throwable) {
             android.util.Log.e("omp-ui", "MAIN UI FAILED", t)
             throw t
@@ -1073,6 +1074,61 @@ class MainActivity : Activity() {
 
     private fun dot(msg: String) {
         android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    // ---- 免责声明（未同意 / 声明版本更新时弹出，必须选择退出或同意）----
+    private fun maybeShowDisclaimer() {
+        val agreed = prefs.getInt("disclaimer_version", 0)
+        if (agreed >= Disclaimer.VERSION) return
+        showDisclaimer()
+    }
+
+    private fun showDisclaimer() {
+        val d = Dialog(this)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(surfaceC(), 28)
+            setPadding(dp(22), dp(18), dp(22), dp(14))
+        }
+        box.addView(tv(L.t("disclaimer_title"), 18f, textC(), true))
+        val scroll = ScrollView(this)
+        val body = tv(Disclaimer.text(L.lang), 12.5f, dimC()).apply {
+            setTextIsSelectable(true)
+            setLineSpacing(dp(2).toFloat(), 1.0f)
+            setPadding(0, dp(12), 0, dp(12))
+        }
+        scroll.addView(body, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+        ))
+        box.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(4), 0, 0)
+        }
+        row.addView(actionButton(L.t("disclaimer_exit"), ButtonStyle.OUTLINED) {
+            d.dismiss()
+            finishAffinity()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(8) }
+        })
+        row.addView(actionButton(L.t("disclaimer_agree"), ButtonStyle.FILLED) {
+            prefs.edit().putInt("disclaimer_version", Disclaimer.VERSION).commit()
+            d.dismiss()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
+        })
+        box.addView(row)
+        d.setContentView(box)
+        d.setCancelable(false)
+        d.show()
+        d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        d.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.82f).toInt()
+        )
     }
 
     private fun buildSettingsPage(): LinearLayout {

@@ -143,6 +143,9 @@ object L {
             "frp_no_config" to "尚未有配置文件",
             "frp_autostart" to "随服务器启动",
             "frp_autostart_desc" to "启动服务器时自动开启 FRP（默认开启）",
+            "disclaimer_title" to "用户协议与免责声明",
+            "disclaimer_agree" to "同意",
+            "disclaimer_exit" to "退出",
             "manage" to "管理",
             "dir_folder" to "目录"
         ),
@@ -280,6 +283,9 @@ object L {
             "frp_no_config" to "No config file yet",
             "frp_autostart" to "Start with server",
             "frp_autostart_desc" to "Start FRP automatically when the server starts (default on)",
+            "disclaimer_title" to "Terms & Disclaimer",
+            "disclaimer_agree" to "Agree",
+            "disclaimer_exit" to "Exit",
             "manage" to "Manage",
             "dir_folder" to "Folder"
         )

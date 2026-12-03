@@ -257,7 +257,9 @@ jobs:
         run: |
           # 日历版本：日期为主版本（如 2026.12.3），日常构建追加 -dev.<构建号>
           # versionCode = 10 亿 + 构建号：单调递增，且大于旧的 2.13.x（2.18 亿），可覆盖升级
-          VC=$(( 1000000000 + GITHUB_RUN_NUMBER ))
+          # 跨 workflow 单调递增：2020-01-01 起的分钟数，避免 build / release 各自的
+          # run_number 互相倒挂（release 的 run_number 远小于日常构建）。
+          VC=$(( 1000000000 + ($(date -u +%s) - 1577836800) / 60 ))
           M=$((10#$(date -u +%m)))
           D=$((10#$(date -u +%d)))
           VN="$(date -u +%Y).${M}.${D}-dev.${GITHUB_RUN_NUMBER}"
