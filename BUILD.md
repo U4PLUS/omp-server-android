@@ -56,9 +56,12 @@ export KOTLINC_HOME=/path/to/kotlinc
   - **插件与核心分离**：每个插件输出到 `components-bundle/plugins/<name>/`，CI 打成独立
     `plugin-<name>.zip`；**APK 默认只含内置组件，不含第三方插件**。
   - 设备上安装插件（也可用 MCP 的 `fs_upload` 传 base64）：
-    - **open.mp 组件**（filemanager、sscanf、sampvoice、streamer）→ `server/components/`
-    - **传统 SA-MP 插件**（mapandreas、pawn-requests）→ `server/plugins/`，
-      并把文件名加入 `config.json` 的 `pawn.legacy_plugins`（如 `["mapandreas.so","requests.so"]`）
+    - **open.mp 组件**（sscanf、sampvoice、streamer）→ `server/components/`
+    - **传统 SA-MP 插件**（filemanager、mapandreas、pawn-requests）→ `server/plugins/`，
+      并把文件名加入 `config.json` 的 `pawn.legacy_plugins`
+      （如 `["mapandreas.so","requests.so","filemanager.so"]`）。
+      注意：filemanager 虽然源码在 `plugins/` 且看着像组件，但它用 samp-plugin-sdk 构建，
+      实际是传统插件，放进 components/ 会报 `it is a SA-MP plugin`。
     - 运行时依赖库（libcpprest.so、libc++_shared.so）→ `server/libs/`，
       服务启动时已把该目录加入 `LD_LIBRARY_PATH`（**不要**放进 `components/`，
       否则会被当成组件扫描并报错）

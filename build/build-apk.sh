@@ -120,7 +120,7 @@ if [ -n "$PLUGINS_TO_INCLUDE" ] && [ -d "$PLUGINS_DIR" ]; then
       # 传统 SA-MP 插件（mapandreas / pawn-requests）必须放 plugins/，
       # open.mp 原生组件的移植插件放 components/。
       case "$pname" in
-        mapandreas|pawn-requests) dest="$APP/assets/server/plugins" ;;
+        mapandreas|pawn-requests|filemanager) dest="$APP/assets/server/plugins" ;;
         *) dest="$APP/assets/server/components" ;;
       esac
       for so in "$pdir"/*.so; do

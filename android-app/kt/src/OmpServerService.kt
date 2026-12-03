@@ -233,14 +233,33 @@ class OmpServerService : Service() {
             pb.directory(dir)
             applyRuntimeLibPath(pb, dir)
             serverProc = pb.start()
+            val proc = serverProc!!
+            // sh-exec 分支无法用 redirectOutput（要先读输出判断是否立刻退出），
+            // 这里起一个 tee 线程：既写 server_log.txt，又保留前 2 秒输出用于诊断。
+            val seen = StringBuilder()
+            val tee = Thread {
+                try {
+                    val reader = BufferedReader(InputStreamReader(proc.inputStream))
+                    val writer = serverLogOut?.let { java.io.PrintWriter(java.io.FileWriter(it, true), true) }
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (seen.length < 200000) seen.append(line).append('\n')
+                        writer?.println(line)
+                    }
+                    writer?.flush()
+                } catch (e: Exception) {}
+            }
+            tee.isDaemon = true
+            tee.start()
             log("DIAG sh-exec process started, waiting 2s...")
-            val exited = serverProc!!.waitFor(2, TimeUnit.SECONDS)
-            if (!exited || serverProc!!.isAlive) {
+            val exited = proc.waitFor(2, TimeUnit.SECONDS)
+            if (!exited || proc.isAlive) {
                 log("DIAG sh-exec appears alive (real exec) -> keep as server process")
                 return true
             }
-            val code = serverProc!!.exitValue()
-            val out = readAll(serverProc!!.inputStream)
+            val code = proc.exitValue()
+            try { Thread.sleep(150) } catch (e: InterruptedException) {}
+            val out = seen.toString()
             log("DIAG sh-exec exited code=$code out='${out.trim()}'")
             serverProc = null
         } catch (e: IOException) {
@@ -702,7 +721,12 @@ class OmpServerService : Service() {
         override val appLogFile: File
             get() = File(getExternalFilesDir(null), "app_log.txt")
         override val serverLogFile: File
-            get() = File(getExternalFilesDir(null), "server_log.txt")
+            get() {
+                // 正常情况下服务把 stdout 写到 server_log.txt；
+                // 若该文件缺失（旧启动路径/被清理），回退到 open.mp 自己写的 server/log.txt。
+                val ext = File(getExternalFilesDir(null), "server_log.txt")
+                return if (ext.exists() && ext.length() > 0) ext else File(serverDir, "log.txt")
+            }
         override val nativeLibDir: String
             get() = applicationInfo.nativeLibraryDir
 
