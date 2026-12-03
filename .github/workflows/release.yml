@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag（如 v2.13.13）'
+        description: 'Release tag（日历版本，如 v2026.12.3）'
         required: true
         type: string
       title:
@@ -96,7 +96,8 @@ jobs:
 
       - name: 计算本次构建版本号
         run: |
-          VC=$(( $(date +%s) - 1577836800 ))
+          # 日历版本：正式版用 tag（如 v2026.12.3）去掉 v；versionCode 单调递增
+          VC=$(( 1000000000 + GITHUB_RUN_NUMBER ))
           VN="${{ inputs.tag }}"
           case "$VN" in v*) VN="${VN#v}" ;; esac
           echo "OMP_VERSION_CODE=$VC" >> "$GITHUB_ENV"

@@ -255,9 +255,12 @@ jobs:
 
       - name: 计算本次构建版本号
         run: |
-          # versionCode 用 2020-01-01 起的秒数：单调递增，且不会像 run_number 那样跨 workflow 冲突
-          VC=$(( $(date +%s) - 1577836800 ))
-          VN="2.13.10-${GITHUB_RUN_NUMBER}"
+          # 日历版本：日期为主版本（如 2026.12.3），日常构建追加 -dev.<构建号>
+          # versionCode = 10 亿 + 构建号：单调递增，且大于旧的 2.13.x（2.18 亿），可覆盖升级
+          VC=$(( 1000000000 + GITHUB_RUN_NUMBER ))
+          M=$((10#$(date -u +%m)))
+          D=$((10#$(date -u +%d)))
+          VN="$(date -u +%Y).${M}.${D}-dev.${GITHUB_RUN_NUMBER}"
           echo "OMP_VERSION_CODE=$VC" >> "$GITHUB_ENV"
           echo "OMP_VERSION_NAME=$VN" >> "$GITHUB_ENV"
           echo "versionCode=$VC versionName=$VN"
