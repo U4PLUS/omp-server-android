@@ -675,10 +675,10 @@ class OmpServerService : Service() {
     private fun applyRuntimeLibPath(pb: ProcessBuilder, serverDir: File) {
         try {
             val libs = File(serverDir, "libs").absolutePath
+            val plugins = File(serverDir, "plugins").absolutePath
             val old = pb.environment()["LD_LIBRARY_PATH"]
-            pb.environment()["LD_LIBRARY_PATH"] =
-                if (old.isNullOrEmpty()) "$libs:${applicationInfo.nativeLibraryDir}"
-                else "$libs:${applicationInfo.nativeLibraryDir}:$old"
+            val base = "$plugins:$libs:${applicationInfo.nativeLibraryDir}"
+            pb.environment()["LD_LIBRARY_PATH"] = if (old.isNullOrEmpty()) base else "$base:$old"
         } catch (e: Exception) { log("set LD_LIBRARY_PATH failed: ${e.message}") }
     }
 
