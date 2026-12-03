@@ -2,6 +2,7 @@ package com.openmp.app
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -9,6 +10,7 @@ import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
@@ -1085,10 +1087,10 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(0, dp(2), 0, 0)
             }
-            row.addView(actionButton(L.t("frp_import"), ButtonStyle.TONAL, "ic_download") { importFrpConfig() }.apply {
+            row.addView(actionButton(L.t("manage"), ButtonStyle.TONAL, "ic_cloud") { showFrpDialog() }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) }
             })
-            row.addView(actionButton(L.t("frp_edit_config"), ButtonStyle.OUTLINED, "ic_edit") { showFrpEdit() }.apply {
+            row.addView(actionButton(L.t("frp_import"), ButtonStyle.OUTLINED, "ic_download") { importFrpConfig() }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
             })
             addView(row)
@@ -1382,24 +1384,131 @@ class MainActivity : Activity() {
         try {
             // 用实时进程检测：pidof frpc > 0 才是真正运行（避免持久化标志残留导致的假状态）
             val running = isProcAlive("frpc")
-            frpStatusText?.text = (if (running) "● " else "") + L.t("frp_title")
+            frpStatusText?.text = L.t(if (running) "frp_status_running" else "frp_status_stopped")
             frpStatusText?.setTextColor(if (running) greenC() else dimC())
         } catch (e: Exception) {}
     }
 
+    private data class FrpInfo(val addr: String, val port: String, val proxies: Int)
+
+    /** 轻量解析 frpc.toml，用于在管理面板展示服务器地址 / 端口 / 代理条数。 */
+    private fun readFrpInfo(): FrpInfo {
+        val f = frpcConfigFile()
+        if (!f.exists()) return FrpInfo("", "", 0)
+        val txt = try { f.readText() } catch (e: Exception) { return FrpInfo("", "", 0) }
+        val addr = Regex("(?m)^\\s*serverAddr\\s*=\\s*\"([^\"]*)\"").find(txt)?.groupValues?.get(1) ?: ""
+        val port = Regex("(?m)^\\s*serverPort\\s*=\\s*(\\d+)").find(txt)?.groupValues?.get(1) ?: ""
+        val proxies = Regex("(?m)^\\s*\\[\\[proxies\\]\\]").findAll(txt).count()
+        return FrpInfo(addr, port, proxies)
+    }
+
+    /** 管理面板里的行式操作入口（图标 + 文字 + 水波纹）。 */
+    private fun rowAction(icon: String, label: String, onClick: () -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(13), dp(10), dp(13))
+            background = rippleBg(textC(), rounded(Color.TRANSPARENT, 16))
+            isClickable = true
+            setOnClickListener { onClick() }
+            addView(ImageView(this@MainActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(12) }
+                setImageDrawable(loadIcon(icon))
+                setColorFilter(accentC(), PorterDuff.Mode.SRC_IN)
+            })
+            addView(tv(label, 14f, textC()).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+        }
+
+    private fun frpSheet(titleText: String, onClose: (() -> Unit)? = null): Pair<Dialog, LinearLayout> {
+        val d = Dialog(this)
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(surfaceC(), 28)
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+        }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(tv(titleText, 19f, textC(), true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        head.addView(iconButton("ic_clear", dimC()) { d.dismiss() })
+        sheet.addView(head)
+        if (onClose != null) d.setOnDismissListener { onClose() }
+        return d to sheet
+    }
+
     private fun showFrpDialog() {
-        val items = mutableListOf<String>()
-        val actions = mutableListOf<() -> Unit>()
-        items.add(L.t("frp_start")); actions.add { send(ACTION_FRPC_START); refreshFrpStatus() }
-        items.add(L.t("frp_stop")); actions.add { send(ACTION_FRPC_STOP); refreshFrpStatus() }
-        items.add(L.t("frp_edit_config")); actions.add { showFrpEdit() }
-        items.add(L.t("frp_import")); actions.add { importFrpConfig() }
-        items.add(L.t("frp_open_log")); actions.add { showFrpLog() }
-        AlertDialog.Builder(this)
-            .setTitle(L.t("frp_title"))
-            .setItems(items.toTypedArray()) { _, i -> actions[i]() }
-            .setNeutralButton(L.t("cancel"), null)
-            .show()
+        val (d, sheet) = frpSheet(L.t("frp_title"))
+        sheet.addView(tv(L.t("frp_note"), 11f, dimC()).apply { setPadding(0, dp(6), 0, dp(12)) })
+
+        // 状态卡：运行状态 + 服务器地址 + 代理条数
+        val info = readFrpInfo()
+        val statusCard = card(containerHighC(), 18, 14).apply { layoutParams = lp(marginBottom = 12) }
+        val srow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val dot = View(this).apply {
+            background = rounded(dimC(), 5)
+            layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(8) }
+        }
+        srow.addView(dot)
+        val statusText = tv(L.t("frp_status_stopped"), 14f, dimC(), true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        srow.addView(statusText)
+        statusCard.addView(srow)
+        if (info.addr.isNotEmpty() || info.port.isNotEmpty()) {
+            statusCard.addView(tv((info.addr.ifEmpty { "-" }) + " : " + info.port.ifEmpty { "-" }, 12f, dimC()).apply {
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+        if (info.proxies > 0) {
+            statusCard.addView(tv(L.t("frp_proxies") + ": " + info.proxies, 12f, dimC()).apply {
+                setPadding(0, dp(4), 0, 0)
+            })
+        }
+        sheet.addView(statusCard)
+
+        // 启动 / 停止
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = lp(marginBottom = 10)
+        }
+        val startBtn = actionButton(L.t("frp_start"), ButtonStyle.FILLED, "ic_play") {
+            send(ACTION_FRPC_START)
+            Handler(Looper.getMainLooper()).postDelayed({ refreshFrpStatus() }, 1500)
+        }
+        startBtn.layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(8) }
+        val stopBtn = actionButton(L.t("frp_stop"), ButtonStyle.TONAL, "ic_stop") {
+            send(ACTION_FRPC_STOP)
+            Handler(Looper.getMainLooper()).postDelayed({ refreshFrpStatus() }, 1500)
+        }
+        stopBtn.layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
+        actions.addView(startBtn)
+        actions.addView(stopBtn)
+        sheet.addView(actions)
+
+        sheet.addView(rowAction("ic_edit", L.t("frp_edit_config")) { d.dismiss(); showFrpEdit() })
+        sheet.addView(rowAction("ic_download", L.t("frp_import")) { d.dismiss(); importFrpConfig() })
+        sheet.addView(rowAction("ic_file", L.t("frp_open_log")) { d.dismiss(); showFrpLog() })
+
+        // 面板打开期间每 2 秒刷新一次真实进程状态
+        val h = Handler(Looper.getMainLooper())
+        val upd = object : Runnable {
+            override fun run() {
+                val running = isProcAlive("frpc")
+                statusText.text = L.t(if (running) "frp_status_running" else "frp_status_stopped")
+                statusText.setTextColor(if (running) greenC() else dimC())
+                (dot.background as? GradientDrawable)?.setColor(if (running) greenC() else dimC())
+                h.postDelayed(this, 2000)
+            }
+        }
+        d.setOnDismissListener { h.removeCallbacksAndMessages(null) }
+        h.post(upd)
+
+        showSheet(d, sheet)
     }
 
     private fun showFrpEdit() {
@@ -1451,17 +1560,55 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showFrpLog() {
-        try {
-            val f = File(getExternalFilesDir(null), "frpc_log.txt")
-            val text = if (f.exists()) f.readText().takeLast(8000) else "(no log)"
-            AlertDialog.Builder(this)
-                .setTitle(L.t("frp_open_log"))
-                .setMessage(text)
-                .setPositiveButton("OK", null)
-                .show()
-        } catch (e: Exception) { }
+    /** 统一的现代弹层展示：透明窗口 + 圆角面板 + ScrollView。 */
+    private fun showSheet(d: Dialog, sheet: LinearLayout) {
+        val scroll = ScrollView(this)
+        scroll.addView(sheet, android.widget.FrameLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        d.setContentView(scroll)
+        d.setCanceledOnTouchOutside(true)
+        d.show()
+        d.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout((resources.displayMetrics.widthPixels * 0.92f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
     }
+
+    private fun showFrpLog() {
+        val (d, sheet) = frpSheet(L.t("frp_open_log"))
+        val logView = TextView(this).apply {
+            setText(readFrpLogText())
+            textSize = 10.5f
+            setTextColor(textC())
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setLineSpacing(0f, 1.15f)
+        }
+        val sv = ScrollView(this).apply {
+            addView(logView, android.widget.FrameLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (resources.displayMetrics.heightPixels * 0.55f).toInt()
+            ).apply { topMargin = dp(10) }
+        }
+        sheet.addView(sv)
+        val btns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        btns.addView(actionButton(L.t("copy"), ButtonStyle.OUTLINED, "ic_copy") {
+            copyText(logView.text.toString())
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f) })
+        sheet.addView(btns)
+        showSheet(d, sheet)
+        scrollBottom(sv)
+    }
+
+    private fun readFrpLogText(): String = try {
+        val f = File(getExternalFilesDir(null), "frpc_log.txt")
+        if (f.exists()) f.readText().takeLast(20000) else "(no log)"
+    } catch (e: Exception) { "(no log)" }
 
     // ---------- MCP 设置 ----------
 

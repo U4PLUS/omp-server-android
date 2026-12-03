@@ -112,18 +112,16 @@ class OmpServerService : Service() {
             log("=== session ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())} ===")
             log("Data dir : ${dir.absolutePath}")
 
-            val assetVer = "243"
+            val assetVer = "244"
             val verFile = File(dir, ".asset_ver")
-            val needRefresh = try { !verFile.exists() || verFile.readText().trim() != assetVer } catch (e: Exception) { true }
-            if (needRefresh) {
-                // 只补缺失，绝不覆盖已有（保护用户改过的 config.json / gamemodes / frpc.toml 等）
-                copyMissing("server", dir)
-                try { verFile.writeText(assetVer) } catch (e: Exception) {}
-                log("assets refreshed to v$assetVer (missing-only, user edits kept)")
-            } else {
-                log("assets up to date (v$assetVer), keeping user edits")
-            }
-            // 每次启动：检查 components / pawncc 与 assets 对比，缺失的补上（不覆盖用户已有文件）
+            // 每次启动都执行增量释放：
+            //  - components / pawncc：逐文件比对，缺失才写（见 ensureRequiredAssets）
+            //  - gamemodes / filterscripts / npcmodes / frpc 等目录：目录已存在则整棵跳过
+            //  - config.json 等文件：文件已存在则跳过
+            // 任何情况下都不覆盖用户已有文件。
+            copyIfAbsent("server", dir)
+            try { verFile.writeText(assetVer) } catch (e: Exception) {}
+            log("assets checked (incremental, v$assetVer): existing files kept")
             ensureRequiredAssets(dir)
             syncExternal(dir)
             mergeGamemodes(dir)
@@ -540,6 +538,30 @@ class OmpServerService : Service() {
             } catch (e: IOException) {
                 if (!out.mkdirs()) log("mkdir failed: $out (maybe exists)")
                 copyMissing(child, out)
+            }
+        }
+    }
+
+    /**
+     * 顶层增量释放：对 assets 指定目录下的每个条目
+     *  - 文件：目标已存在 → 跳过；不存在 → 写出
+     *  - 目录：目标目录已存在 → 整棵跳过（不进入、不补缺）；不存在 → 整棵释放
+     * 用于 gamemodes / filterscripts / npcmodes / frpc 等“按目录存在性”判断的资源。
+     */
+    private fun copyIfAbsent(path: String, targetDir: File) {
+        val entries = assets.list(path) ?: return
+        for (e in entries) {
+            val out = File(targetDir, e)
+            val child = "$path/$e"
+            if (out.exists()) continue
+            try {
+                assets.open(child).use { input -> FileOutputStream(out).use { os ->
+                    val buf = ByteArray(65536)
+                    while (true) { val n = input.read(buf); if (n <= 0) break; os.write(buf, 0, n) }
+                } }
+            } catch (e: IOException) {
+                if (!out.mkdirs() && !out.isDirectory) { log("mkdir failed: $out"); continue }
+                copyAssets(child, out)
             }
         }
     }
