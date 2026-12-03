@@ -187,7 +187,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         topTitle = tv("open.mp", 24f, textC(), true)
-        topSubtitle = tv("open.mp Server · Android", 12f, dimC())
+        topSubtitle = tv("OMP Server · Android", 12f, dimC())
         col.addView(topTitle)
         col.addView(topSubtitle)
         bar.addView(col)
@@ -1213,6 +1213,10 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
             })
             addView(row)
+            addView(switchRow(L.t("frp_autostart"), L.t("frp_autostart_desc"),
+                prefs.getBoolean("frp_auto_start", true)) { on ->
+                prefs.edit().putBoolean("frp_auto_start", on).commit()
+            })
             addView(tv(L.t("frp_config_hint"), 11f, dimC()).apply { setPadding(0, dp(10), 0, 0) })
         })
 
@@ -1299,7 +1303,7 @@ class MainActivity : Activity() {
 
         // 关于
         content.addView(sectionCard(null) {
-            addView(tv("open.mp Server v2.0", 14f, textC(), true))
+            addView(tv("OMP Server v2.0", 14f, textC(), true))
             addView(tv(L.t("set_about"), 11f, dimC()).apply { setPadding(0, dp(4), 0, 0) })
         })
 

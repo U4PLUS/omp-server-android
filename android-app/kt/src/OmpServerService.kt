@@ -22,6 +22,7 @@ import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
+import java.nio.file.Files
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -56,7 +57,7 @@ class OmpServerService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        val ch = NotificationChannel(CHANNEL_ID, "open.mp Server", NotificationManager.IMPORTANCE_LOW)
+        val ch = NotificationChannel(CHANNEL_ID, "OMP Server", NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
         frpcStateFile = File(getExternalFilesDir(null), "frpc_state.txt")
         loadFrpcState()
@@ -94,7 +95,7 @@ class OmpServerService : Service() {
 
     private fun buildNotification(text: String): Notification =
         Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("open.mp Server")
+            .setContentTitle("OMP Server")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_manage)
             .setOngoing(true)
@@ -145,6 +146,17 @@ class OmpServerService : Service() {
             AppState.running = true
             Thread.sleep(800)
             startFtpServer()
+            // FRP 随服务器启动（默认开）：在后台线程拉起，不阻塞服务器启动流程
+            if (getSharedPreferences("omp", Context.MODE_PRIVATE).getBoolean("frp_auto_start", true)) {
+                if (frpcRunning()) {
+                    frpcOn = true
+                    writeFrpcState()
+                    log("FRP autostart: already running")
+                } else {
+                    log("FRP autostart: starting")
+                    thread { startFrpc() }
+                }
+            }
             AppState.startMillis = System.currentTimeMillis()
             AppState.port = readPort(File(dir, "config.json"))
             AppState.gamemode = readGamemode(dir)
@@ -576,10 +588,50 @@ class OmpServerService : Service() {
         // 运行时库必须用 APK 内置版本覆盖：旧版本曾把它拷进 plugins/，
         // 那些副本未做 DT_AARCH64_BTI_PLT 修补，会让 bionic 打印 unused DT entry。
         copyAlways("server/libs", File(dir, "libs"))
+        materializeRuntimeLibs(dir)
         listOf("libc++_shared.so", "libcpprest.so", "libcpprest.so.2.10").forEach { n ->
             try { File(File(dir, "plugins"), n).delete() } catch (e: Exception) {}
         }
         log("ensured required assets (components/pawncc/libs)")
+    }
+
+    /**
+     * 把只随 APK 提供一份的运行时库物化到 server/libs：
+     *  - libcpprest.so.2.10：旧版 requests.so 的 DT_NEEDED 指向该名字，
+     *    以 libcpprest.so 为源建硬链接（失败则复制），避免 APK 内重复存 9.8MB。
+     *  - libc++_shared.so：APK 只放在 lib/（nativeLibraryDir），
+     *    这里链接/复制到 server/libs，供 omp-server 与插件 dlopen。
+     */
+    private fun materializeRuntimeLibs(dir: File) {
+        try {
+            val libs = File(dir, "libs").apply { mkdirs() }
+            val cpprest = File(libs, "libcpprest.so")
+            if (cpprest.exists()) {
+                linkOrCopy(cpprest, File(libs, "libcpprest.so.2.10"))
+            }
+            val cxxSrc = File(applicationInfo.nativeLibraryDir, "libc++_shared.so")
+            if (cxxSrc.exists()) {
+                linkOrCopy(cxxSrc, File(libs, "libc++_shared.so"))
+            }
+        } catch (e: Exception) {
+            log("materializeRuntimeLibs failed: ${e.message}")
+        }
+    }
+
+    /** 同一分区优先硬链接（几乎零成本），跨分区/权限不足时退回复制。 */
+    private fun linkOrCopy(src: File, dst: File) {
+        try { dst.delete() } catch (e: Exception) {}
+        try {
+            Files.createLink(dst.toPath(), src.toPath())
+            return
+        } catch (e: Exception) {}
+        try {
+            src.inputStream().use { input ->
+                dst.outputStream().use { output -> input.copyTo(output) }
+            }
+        } catch (e: Exception) {
+            log("linkOrCopy ${dst.name} failed: ${e.message}")
+        }
     }
 
     /**

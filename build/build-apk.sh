@@ -155,16 +155,16 @@ cp "$SRC/omp-server" "$APP/lib/arm64-v8a/libompserver.so"
 # 或 "libcpprest.so.2.10"（旧版/第三方构建），两个名字都要提供。
 mkdir -p "$APP/assets/server/libs"
 if [ -f "$LIBS_DIR/libcpprest.so.2.10" ]; then
+  # 只放一份实体文件；旧版 requests.so 需要的 libcpprest.so.2.10 由 App
+  # 启动时在 server/libs 内用硬链接/复制物化，避免 APK 里重复塞 9.8MB。
   cp "$LIBS_DIR/libcpprest.so.2.10" "$APP/assets/server/libs/libcpprest.so"
-  cp "$LIBS_DIR/libcpprest.so.2.10" "$APP/assets/server/libs/libcpprest.so.2.10"
   # 兜底 strip：即使 bundle 里的库未瘦身，也不让调试符号进入 APK
-  "$BT/llvm-strip" --strip-unneeded \
-    "$APP/assets/server/libs/libcpprest.so" \
-    "$APP/assets/server/libs/libcpprest.so.2.10" 2>/dev/null || true
+  "$BT/llvm-strip" --strip-unneeded "$APP/assets/server/libs/libcpprest.so" 2>/dev/null || true
 fi
+# libc++ 只放 lib/arm64-v8a/：安装时解压到 nativeLibraryDir，服务启动时再物化到
+# server/libs（见 OmpServerService.materializeRuntimeLibs），APK 内不再存第二份。
 if [ -f "$LIBS_DIR/libc++_shared.so" ]; then
   cp "$LIBS_DIR/libc++_shared.so" "$APP/lib/arm64-v8a/" || true
-  cp "$LIBS_DIR/libc++_shared.so" "$APP/assets/server/libs/" || true
 fi
 [ -f "$LIBS_DIR/frpc" ] && cp "$LIBS_DIR/frpc" "$APP/lib/arm64-v8a/libfrpc.so" || true
 # NDK r27 的 libc++_shared.so 带 DT_AARCH64_BTI_PLT (0x70000001)，

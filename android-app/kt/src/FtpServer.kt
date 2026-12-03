@@ -61,7 +61,7 @@ class FtpServer(private val rootDir: File, private val port: Int,
             val out = PrintWriter(control.getOutputStream(), true)
             val ins = BufferedReader(InputStreamReader(control.getInputStream()))
             // 立即发送欢迎横幅并强制 flush（MT 管理器对初始 220 响应有严格超时）
-            out.write("220 open.mp Server FTP ready\r\n")
+            out.write("220 OMP Server FTP ready\r\n")
             out.flush()
             // FTP 协议要求每行以 \r\n 结尾；PrintWriter.println 只写 \n，某些客户端（MT 管理器）不识别导致握手卡死。
             fun reply(s: String) { out.write("$s\r\n"); out.flush() }
