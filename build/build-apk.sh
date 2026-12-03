@@ -144,12 +144,16 @@ cp "$SRC/omp-server" "$APP/lib/arm64-v8a/libompserver.so"
 [ -f "$PAWNTOOLS/libpawnc.so" ] && cp "$PAWNTOOLS/libpawnc.so" "$APP/lib/arm64-v8a/libpawnc.so" || true
 "$BT/llvm-strip" "$APP/lib/arm64-v8a/libpawncc.so" 2>/dev/null || true
 # 运行时库：放到 assets/server/libs/，由服务进程用 LD_LIBRARY_PATH 加载。
-# requests.so 的 DT_NEEDED 是 "libcpprest.so"，因此这里必须用这个名字。
+# 不同版本的 requests.so 的 DT_NEEDED 可能是 "libcpprest.so"（本项目构建）
+# 或 "libcpprest.so.2.10"（旧版/第三方构建），两个名字都要提供。
 mkdir -p "$APP/assets/server/libs"
 if [ -f "$LIBS_DIR/libcpprest.so.2.10" ]; then
   cp "$LIBS_DIR/libcpprest.so.2.10" "$APP/assets/server/libs/libcpprest.so"
+  cp "$LIBS_DIR/libcpprest.so.2.10" "$APP/assets/server/libs/libcpprest.so.2.10"
   # 兜底 strip：即使 bundle 里的库未瘦身，也不让调试符号进入 APK
-  "$BT/llvm-strip" --strip-unneeded "$APP/assets/server/libs/libcpprest.so" 2>/dev/null || true
+  "$BT/llvm-strip" --strip-unneeded \
+    "$APP/assets/server/libs/libcpprest.so" \
+    "$APP/assets/server/libs/libcpprest.so.2.10" 2>/dev/null || true
 fi
 if [ -f "$LIBS_DIR/libc++_shared.so" ]; then
   cp "$LIBS_DIR/libc++_shared.so" "$APP/lib/arm64-v8a/" || true

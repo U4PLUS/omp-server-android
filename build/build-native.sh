@@ -181,11 +181,12 @@ mkdir -p "$BUNDLE/libs"
 # libcpprest.so.2.10
 if [ -n "${OMP_PLUGIN_DEPS:-}" ] && [ -f "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" ]; then
   cp "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" "$BUNDLE/libs/libcpprest.so.2.10"
-  # 插件里 requests.so 的 DT_NEEDED 是 libcpprest.so；
-  # 服务启动时通过 LD_LIBRARY_PATH 指向 server/libs，放到这里即可。
+  # 插件里 requests.so 的 DT_NEEDED 可能是 libcpprest.so（本项目构建）
+  # 或 libcpprest.so.2.10（旧版/第三方构建），两个名字都提供。
   mkdir -p "$BUNDLE/server/libs"
   cp "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" "$BUNDLE/server/libs/libcpprest.so"
-  echo "  已附带 libcpprest.so(.2.10) -> libs/ + server/libs/"
+  cp "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" "$BUNDLE/server/libs/libcpprest.so.2.10"
+  echo "  已附带 libcpprest.so(.2.10) -> libs/ + server/libs/（含 .2.10 兼容名）"
 fi
 
 # =============================================================================
