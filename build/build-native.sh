@@ -105,6 +105,13 @@ find "$BUILD_DIR/omp/Output/Release/Server/components" -name '*.so' \
   -exec cp {} "$BUNDLE/server/components/" \;
 echo "components: $(ls "$BUNDLE/server/components" | wc -l) 个 .so"
 
+# 官方组件清单：记录文件名 + sha256，App 升级时据此只替换这些内置组件，
+# 不会碰用户自己放进 components/ 的其它文件。
+( cd "$BUNDLE/server/components" && for f in *.so; do
+    echo "$f $(sha256sum "$f" | cut -d' ' -f1)"
+  done ) > "$BUNDLE/server/components.manifest"
+echo "components.manifest: $(wc -l < "$BUNDLE/server/components.manifest") 行"
+
 # =============================================================================
 # [2/4] Pawn 编译器 pawncc（独立 CMake 子项目，arm64，设备上运行）
 # =============================================================================

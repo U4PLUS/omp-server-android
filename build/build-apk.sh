@@ -101,6 +101,13 @@ cp "$SRC"/components/*.so "$APP/assets/server/components/"
 for f in "$APP/assets/server/components/"*.so; do
   "$BT/llvm-strip" "$f" 2>/dev/null || true
 done
+# 官方组件清单（含 sha256）：服务启动时据此强制替换被更新的内置组件
+if [ -f "$SRC/components.manifest" ]; then
+  cp "$SRC/components.manifest" "$APP/assets/server/components.manifest"
+  log "已复制官方组件清单 ($(wc -l < "$SRC/components.manifest") 项)"
+else
+  log "警告：缺少 components.manifest，升级时将回退为仅补缺失文件"
+fi
 
 # ---- [1b] 可选插件：按 --plugins 参数或 PLUGINS 环境变量选择 ----
 if [ -n "$PLUGINS_TO_INCLUDE" ] && [ -d "$PLUGINS_DIR" ]; then

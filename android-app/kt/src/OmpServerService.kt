@@ -571,7 +571,7 @@ class OmpServerService : Service() {
      * 只对比 assets 里同名资源是否缺失，缺失则补上；其它目录（config、gamemodes 等）不检查、不覆盖。
      */
     private fun ensureRequiredAssets(dir: File) {
-        copyMissing("server/components", File(dir, "components"))
+        syncOfficialComponents(dir)
         copyMissing("server/pawncc", File(dir, "pawncc"))
         // 运行时库必须用 APK 内置版本覆盖：旧版本曾把它拷进 plugins/，
         // 那些副本未做 DT_AARCH64_BTI_PLT 修补，会让 bionic 打印 unused DT entry。
@@ -580,6 +580,40 @@ class OmpServerService : Service() {
             try { File(File(dir, "plugins"), n).delete() } catch (e: Exception) {}
         }
         log("ensured required assets (components/pawncc/libs)")
+    }
+
+    /**
+     * 官方组件同步：APK 内的 components.manifest 列出本次构建的官方组件（文件名 + sha256）。
+     * 清单里的组件一律用 assets 覆盖旧文件（随 App 升级同步上游修复），
+     * 清单之外的文件（用户自己放进去的组件/插件）保持不动。
+     * 旧包没有 manifest 时退回“只补缺失”的旧行为。
+     */
+    private fun syncOfficialComponents(dir: File) {
+        val compDir = File(dir, "components")
+        val lines = try {
+            assets.open("server/components.manifest").bufferedReader().use { it.readLines() }
+        } catch (e: Exception) { emptyList() }
+        if (lines.isEmpty()) {
+            copyMissing("server/components", compDir)
+            return
+        }
+        compDir.mkdirs()
+        var synced = 0
+        var failed = 0
+        for (line in lines) {
+            val name = line.trim().substringBefore(' ')
+            if (name.isEmpty() || !name.endsWith(".so")) continue
+            try {
+                assets.open("server/components/$name").use { input ->
+                    FileOutputStream(File(compDir, name)).use { os ->
+                        val buf = ByteArray(65536)
+                        while (true) { val n = input.read(buf); if (n <= 0) break; os.write(buf, 0, n) }
+                    }
+                }
+                synced++
+            } catch (e: Exception) { failed++ }
+        }
+        log("official components synced: $synced" + if (failed > 0) ", failed: $failed" else "")
     }
 
     /** 用 assets 里的同名文件强制覆盖目标目录（升级 APK 后同步修复过的库）。 */

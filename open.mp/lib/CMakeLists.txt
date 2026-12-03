@@ -22,8 +22,8 @@ if(BUILD_SERVER)
 			PRIVATE "-Wno-unused-function"
 		)
 		target_include_directories(pawn-runtime 
-			PRIVATE ${PAWN_RUNTIME_SRC_DIR} ${PAWN_RUNTIME_SRC_DIR}/../linux
-			INTERFACE "${PAWN_RUNTIME_SRC_DIR}/.." "${PAWN_RUNTIME_SRC_DIR}/../linux"
+			PRIVATE ${PAWN_RUNTIME_SRC_DIR}
+			INTERFACE "${PAWN_RUNTIME_SRC_DIR}/.."
 		)
 
 		include(CheckIncludeFile)
@@ -42,14 +42,6 @@ if(BUILD_SERVER)
 		check_include_file("alloca.h" HAVE_ALLOCA_H)
 		if(HAVE_ALLOCA_H)
 			target_compile_definitions(pawn-runtime PUBLIC -DHAVE_ALLOCA_H)
-		endif()
-		# sclinux.h 仅在 HAVE_ENDIAN_H 时才 include <endian.h>（autoconf 时代的
-		# 检测名）。缺了它，__BYTE_ORDER 无法确定，amx 源码直接
-		# #error "Can't figure computer byte order"。bionic/glibc 的 <endian.h>
-		# 都定义 __BYTE_ORDER，检测通过即可。
-		check_include_file("endian.h" HAVE_ENDIAN_H)
-		if(HAVE_ENDIAN_H)
-			target_compile_definitions(pawn-runtime PUBLIC -DHAVE_ENDIAN_H)
 		endif()
 
 		if (MSVC)
