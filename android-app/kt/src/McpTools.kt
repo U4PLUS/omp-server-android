@@ -329,6 +329,7 @@ class McpTools(private val host: McpHost) {
             val offset = a.optLong("offset", 0L)
             if (offset < 0) throw ToolError("offset must be >= 0")
             RandomAccessFile(f, "rw").use { raf ->
+                if (offset == 0L) raf.setLength(0)
                 raf.seek(offset)
                 raf.write(bytes)
             }
