@@ -16,7 +16,6 @@ class ToolError(message: String) : Exception(message)
 /** MCP 工具需要的宿主能力，由 OmpServerService 实现。 */
 interface McpHost {
     val serverDir: File
-    val appLogFile: File
     val serverLogFile: File
     val nativeLibDir: String
     fun statusJson(): JSONObject

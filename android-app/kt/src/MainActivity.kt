@@ -28,6 +28,8 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.charset.Charset
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Material 3 风格主界面（纯 framework 实现，不依赖 AndroidX）：
@@ -98,8 +100,6 @@ class MainActivity : Activity() {
     private var frpStatusText: TextView? = null
     private var pathText: TextView? = null
     private var fileListBox: LinearLayout? = null
-    private var logView: TextView? = null
-    private var logFile: File? = null
     private var serverLogView: TextView? = null
     private var serverLogFile: File? = null
     private var serverLogScroll: ScrollView? = null
@@ -116,11 +116,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (MainActivity.userLang != null) L.lang = MainActivity.userLang!! else L.init(resources.configuration.locale.language)
-        try {
-            val lf = File(getExternalFilesDir(null) ?: filesDir, "app_log.txt")
-            lf.parentFile?.mkdirs()
-            lf.appendText("[MAIN onCreate]\n")
-        } catch (e: Exception) {}
         darkOverride = prefs.getString("dark_mode", "auto") ?: "auto"
         // App 启动：若服务器进程未在运行（心跳过期），清掉旧状态与旧日志；重启服务器后再重新产生
         try {
@@ -138,7 +133,6 @@ class MainActivity : Activity() {
         } catch (e: Exception) {}
         try {
             window.statusBarColor = bgC()
-            uiLog("nav pre")
             try {
                 window.navigationBarColor = bgC()
                 val dv = window.decorView
@@ -149,7 +143,6 @@ class MainActivity : Activity() {
                     flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
                 }
             } catch (e: Exception) {}
-            uiLog("nav post")
             // 打开 APP 自动启动 FTP（若设置页开关开着）；独立于 omp-server 是否运行
             try {
                 if (prefs.getBoolean("ftp_enabled", true)) send(OmpServerService.ACTION_FTP_TOGGLE)
@@ -157,7 +150,6 @@ class MainActivity : Activity() {
             serverDir = File(filesDir, "server")
             fileCurrentDir = serverDir
             pendingUploadDir = serverDir
-            logFile = File(getExternalFilesDir(null), "app_log.txt")
             serverLogFile = File(getExternalFilesDir(null), "server_log.txt")
 
             root = LinearLayout(this).apply {
@@ -172,42 +164,12 @@ class MainActivity : Activity() {
             root.addView(pageBox)
             root.addView(buildBottomNav())
             setContentView(root)
-            uiLog("showpage0 pre")
             showPage(0)
-            uiLog("showpage0 post")
-            try {
-                val lf = File(getExternalFilesDir(null) ?: filesDir, "app_log.txt")
-                lf.parentFile?.mkdirs()
-                lf.appendText("[MAIN onCreate done]\n")
-            } catch (e: Exception) {}
         } catch (t: Throwable) {
-            try {
-                val lf = File(getExternalFilesDir(null) ?: filesDir, "app_log.txt")
-                lf.parentFile?.mkdirs()
-                var lines = 0
-                val sb = java.lang.StringBuilder(24000)
-                val pw = java.io.PrintWriter(object : java.io.Writer() {
-                    override fun write(cbuf: CharArray, off: Int, len: Int) {
-                        if (lines < 120) sb.append(cbuf, off, len)
-                        for (i in off until off + len) if (cbuf[i] == '\n') lines++
-                    }
-                    override fun flush() {}
-                    override fun close() {}
-                })
-                t.printStackTrace(pw)
-                lf.appendText("[MAIN UI FAILED] " + t + "\n" + sb.toString().take(6000) + "\n")
-            } catch (e: Exception) {}
+            android.util.Log.e("omp-ui", "MAIN UI FAILED", t)
             throw t
         }
         tick()
-    }
-
-    private fun uiLog(m: String) {
-        try {
-            val lf = File(getExternalFilesDir(null) ?: filesDir, "app_log.txt")
-            lf.parentFile?.mkdirs()
-            lf.appendText("[UI] " + m + "\n")
-        } catch (e: Exception) {}
     }
 
     // ---------- 顶部 App Bar ----------
@@ -257,8 +219,8 @@ class MainActivity : Activity() {
         navItems = mutableListOf()
         val items = listOf(
             Triple("ic_server", L.t("tab_server"), 0),
-            Triple("ic_folder", L.t("tab_files"), 1),
-            Triple("ic_log", L.t("tab_log"), 2),
+            Triple("ic_edit", L.t("tab_config"), 1),
+            Triple("ic_folder", L.t("tab_files"), 2),
             Triple("ic_settings", L.t("tab_settings"), 3)
         )
         for ((iconName, label, idx) in items) {
@@ -297,13 +259,13 @@ class MainActivity : Activity() {
     private fun showPage(i: Int) {
         currentPage = i
         pageBox.removeAllViews()
-        val titles = arrayOf(L.t("tab_server"), L.t("tab_files"), L.t("tab_log"), L.t("tab_settings"))
+        val titles = arrayOf(L.t("tab_server"), L.t("tab_config"), L.t("tab_files"), L.t("tab_settings"))
         topTitle.text = titles.getOrElse(i) { "" }
         val page: View = when (i) {
-            0 -> { uiLog("build page server"); buildServerPage().also { uiLog("done page server") } }
-            1 -> { uiLog("build page files"); buildFilesPage().also { uiLog("done page files") } }
-            2 -> { uiLog("build page log"); buildLogPage().also { uiLog("done page log") } }
-            else -> { uiLog("build page settings"); buildSettingsPage().also { uiLog("done page settings") } }
+            0 -> buildServerPage()
+            1 -> buildConfigPage()
+            2 -> buildFilesPage()
+            else -> buildSettingsPage()
         }
         pageBox.addView(page, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
@@ -669,47 +631,6 @@ class MainActivity : Activity() {
         }
     }
 
-    // ---------- 日志页 ----------
-    private fun buildLogPage(): LinearLayout {
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(2), dp(16), dp(10))
-        }
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), 0, 0, dp(2))
-        }
-        head.addView(tv(L.t("tab_log"), 13f, textC(), true).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        head.addView(iconButton("ic_copy", dimC()) { copyText(logView?.text?.toString() ?: "") })
-        head.addView(iconButton("ic_refresh", dimC()) { pullLog() })
-        page.addView(head)
-
-        val card = card(containerC(), 24, 0).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        logView = TextView(this).apply {
-            setTextColor(textC())
-            textSize = 12f
-            typeface = Typeface.MONOSPACE
-            setTextIsSelectable(true)
-            gravity = Gravity.TOP or Gravity.START
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            text = ""
-        }
-        val scroll = ScrollView(this)
-        scroll.addView(logView)
-        scroll.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        attachAutoFollow(scroll, logView!!)
-        card.addView(scroll)
-        page.addView(card)
-        return page
-    }
-
-    private fun pullLog() { pullInto(logView, logFile) }
-
     private fun pullServerLog() { pullInto(serverLogView, serverLogFile) }
 
     private fun attachAutoFollow(sc: ScrollView, tv: TextView) {
@@ -763,6 +684,276 @@ class MainActivity : Activity() {
     }
 
     // ---------- 设置页 ----------
+    // ---------- 配置页（config.json 快捷编辑） ----------
+
+    private data class CfgEntry(val path: String, val kind: String, val edit: EditText?, val sw: Switch?)
+
+    private val cfgEntries = mutableListOf<CfgEntry>()
+    private var cfgRoot: JSONObject? = null
+    private var cfgBox: LinearLayout? = null
+
+    /** 配置项注释：完整路径 -> (显示名, 说明)。未收录的键回退显示原始 key。 */
+    private val cfgDocs: Map<String, Pair<String, String>> = mapOf(
+        "announce" to ("公开服务器" to "是否把服务器公告到 open.mp 主列表"),
+        "name" to ("服务器名称" to "显示在服务器列表和登录界面的名字"),
+        "max_players" to ("最大玩家数" to "服务器允许同时在线的玩家上限"),
+        "password" to ("服务器密码" to "留空表示无密码"),
+        "language" to ("语言" to "默认语言"),
+        "website" to ("网站" to "服务器网站地址"),
+        "logo" to ("Logo 地址" to "服务器列表显示的图标 URL"),
+        "banners" to ("横幅地址" to "多个地址用英文逗号分隔"),
+        "discord.invite" to ("Discord 邀请" to "服务器 Discord 邀请链接"),
+        "enable_query" to ("允许查询" to "允许服务器浏览器 / 查询工具获取信息"),
+        "chat_input_filter" to ("聊天输入过滤" to "是否过滤聊天输入"),
+        "max_bots" to ("最大机器人" to ""),
+        "sleep" to ("主循环休眠 (ms)" to "数值越大 CPU 占用越低"),
+        "use_dyn_ticks" to ("动态 Tick" to ""),
+        "game" to ("游戏" to ""),
+        "game.mode" to ("游戏模式" to "gamemode 名称，如 simpletdm"),
+        "game.map" to ("地图" to ""),
+        "game.time" to ("时间" to "0-23"),
+        "game.weather" to ("天气" to "0-20"),
+        "game.gravity" to ("重力" to ""),
+        "game.chat_radius" to ("聊天范围" to ""),
+        "game.nametag_draw_distance" to ("名牌绘制距离" to ""),
+        "game.player_marker_draw_distance" to ("玩家标记距离" to ""),
+        "network" to ("网络" to ""),
+        "network.port" to ("服务器端口" to "游戏使用的 UDP/TCP 端口"),
+        "network.bind" to ("绑定地址" to "留空表示监听所有网卡"),
+        "network.public_addr" to ("公网地址" to "FRP 等场景可填"),
+        "network.use_lan_mode" to ("局域网模式" to ""),
+        "network.allow_037_clients" to ("允许 0.3.7 客户端" to ""),
+        "network.mtu" to ("MTU" to "一般保持默认"),
+        "network.stream_rate" to ("流速率" to ""),
+        "network.stream_radius" to ("流半径" to ""),
+        "network.player_timeout" to ("玩家超时" to ""),
+        "pawn" to ("脚本" to ""),
+        "pawn.main_scripts" to ("主脚本" to "多个用英文逗号分隔，如 simpletdm"),
+        "pawn.side_scripts" to ("附属脚本" to "多个用英文逗号分隔"),
+        "pawn.legacy_plugins" to ("传统插件" to "多个用英文逗号分隔，如 mapandreas.so,requests.so"),
+        "rcon" to ("远程控制台" to ""),
+        "rcon.enable" to ("启用 RCON" to ""),
+        "rcon.password" to ("RCON 密码" to "务必修改默认密码"),
+        "logging" to ("日志" to ""),
+        "logging.enable" to ("写日志文件" to ""),
+        "logging.file" to ("日志文件名" to ""),
+        "logging.use_timestamp" to ("日志带时间戳" to ""),
+        "npc" to ("NPC" to ""),
+        "artwork" to ("封面" to ""),
+        "artwork.enable" to ("启用封面" to ""),
+        "artwork.port" to ("封面端口" to ""),
+        "discord" to ("Discord" to ""),
+        "sampvoice" to ("SampVoice 语音" to "open.mp Android 扩展，非原版配置"),
+        "sampvoice.port" to ("语音端口" to ""),
+        "sampvoice.threads" to ("语音线程数" to ""),
+        "sampvoice.updaterate" to ("语音更新率" to "")
+    )
+
+    private fun cfgDoc(path: String): Pair<String, String> {
+        cfgDocs[path]?.let { return it }
+        return path.substringAfterLast('.') to ""
+    }
+
+    private fun buildConfigPage(): LinearLayout {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        root.addView(card(containerC(), 24, 12).apply {
+            layoutParams = lp(marginBottom = 12)
+            val row = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(tv(L.t("tab_config"), 20f, textC(), true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(iconButton("ic_refresh", dimC()) { renderConfig() })
+            row.addView(actionButton(L.t("save"), ButtonStyle.FILLED, "ic_download") { saveConfig() })
+            addView(row)
+            addView(tv(L.t("cfg_desc"), 12f, dimC()).apply { setPadding(0, dp(8), 0, 0) })
+        })
+
+        val scroll = ScrollView(this)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(box, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
+        cfgBox = box
+        root.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        renderConfig()
+        return root
+    }
+
+    private fun renderConfig() {
+        val box = cfgBox ?: return
+        box.removeAllViews()
+        cfgEntries.clear()
+        cfgRoot = null
+
+        val f = File(File(filesDir, "server"), "config.json")
+        if (!f.isFile) {
+            box.addView(tv(L.t("cfg_missing"), 14f, dimC()).apply {
+                setPadding(dp(8), dp(16), dp(8), 0)
+            })
+            return
+        }
+        val obj = try {
+            JSONObject(f.readText())
+        } catch (e: Exception) {
+            box.addView(tv(L.t("cfg_parse") + ": " + (e.message ?: ""), 14f, redC()).apply {
+                setPadding(dp(8), dp(16), dp(8), 0)
+            })
+            return
+        }
+        cfgRoot = obj
+
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = obj.opt(k)
+            val (label, hint) = cfgDoc(k)
+            box.addView(sectionCard(label) {
+                if (hint.isNotEmpty()) addView(tv(hint, 12f, dimC()).apply { setPadding(0, 0, 0, dp(6)) })
+                if (v is JSONObject) renderObject(v, k, this) else addField(v, k, this, "", "")
+            })
+        }
+    }
+
+    private fun renderObject(obj: JSONObject, prefix: String, parent: LinearLayout) {
+        val keys = obj.keys()
+        var first = true
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = obj.opt(k)
+            val path = "$prefix.$k"
+            val (label, hint) = cfgDoc(path)
+            if (v is JSONObject) {
+                if (!first) parent.addView(divider())
+                parent.addView(tv(label, 15f, textC(), true).apply { setPadding(0, dp(12), 0, dp(2)) })
+                if (hint.isNotEmpty()) parent.addView(tv(hint, 12f, dimC()))
+                renderObject(v, path, parent)
+            } else {
+                if (!first) parent.addView(divider())
+                addField(v, path, parent, label, hint)
+            }
+            first = false
+        }
+    }
+
+    private fun addField(value: Any?, path: String, parent: LinearLayout, label: String, hint: String) {
+        if (value is Boolean) {
+            val sw = Switch(this)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(4), 0, dp(4))
+            }
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            col.addView(tv(label.ifEmpty { path }, 15f, textC()))
+            if (hint.isNotEmpty()) col.addView(tv(hint, 12f, dimC()))
+            sw.isChecked = value
+            row.addView(col)
+            row.addView(sw)
+            parent.addView(row)
+            cfgEntries += CfgEntry(path, "bool", null, sw)
+            return
+        }
+
+        parent.addView(tv(label.ifEmpty { path }, 15f, textC()).apply { setPadding(0, dp(8), 0, dp(2)) })
+        if (hint.isNotEmpty()) parent.addView(tv(hint, 12f, dimC()).apply { setPadding(0, 0, 0, dp(4)) })
+
+        val kind = when (value) {
+            is Int -> "int"
+            is Long -> "long"
+            is Double, is Float -> "double"
+            is JSONArray -> "array"
+            else -> "string"
+        }
+        val text = if (value is JSONArray) {
+            (0 until value.length()).joinToString(", ") { value.opt(it).toString() }
+        } else {
+            value?.toString() ?: ""
+        }
+        val edit = textField(text, if (kind == "array") "英文逗号分隔" else "")
+        when (kind) {
+            "int", "long" -> edit.inputType = InputType.TYPE_CLASS_NUMBER
+            "double" -> edit.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        parent.addView(edit, lp(marginBottom = 4))
+        cfgEntries += CfgEntry(path, kind, edit, null)
+    }
+
+    private fun saveConfig() {
+        val root = cfgRoot
+        if (root == null) {
+            dot(L.t("cfg_missing"))
+            return
+        }
+        val out = JSONObject(root.toString())
+        for (e in cfgEntries) {
+            val key = e.path.substringAfterLast('.')
+            val parentPath = e.path.substringBeforeLast('.', "")
+            var target = out
+            if (parentPath.isNotEmpty()) {
+                for (part in parentPath.split('.')) {
+                    target = target.optJSONObject(part) ?: JSONObject().also { target.put(part, it) }
+                }
+            }
+            try {
+                when (e.kind) {
+                    "bool" -> target.put(key, e.sw?.isChecked ?: false)
+                    "int" -> target.put(key, e.edit?.text?.toString()?.trim()?.toInt() ?: 0)
+                    "long" -> target.put(key, e.edit?.text?.toString()?.trim()?.toLong() ?: 0L)
+                    "double" -> target.put(key, e.edit?.text?.toString()?.trim()?.toDouble() ?: 0.0)
+                    "array" -> {
+                        val arr = JSONArray()
+                        (e.edit?.text?.toString() ?: "").split(',')
+                            .map { it.trim() }.filter { it.isNotEmpty() }
+                            .forEach { item -> arr.put(item.toLongOrNull() ?: item) }
+                        target.put(key, arr)
+                    }
+                    else -> target.put(key, e.edit?.text?.toString() ?: "")
+                }
+            } catch (ex: Exception) {
+                dot(L.t("cfg_bad_number") + e.path)
+                return
+            }
+        }
+
+        val dir = File(filesDir, "server")
+        val f = File(dir, "config.json")
+        try {
+            val ts = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(java.util.Date())
+            f.copyTo(File(dir, "config.json.bak.$ts"), overwrite = true)
+            val baks = dir.listFiles { _, n -> n.startsWith("config.json.bak.") }
+                ?.sortedBy { it.name } ?: emptyList()
+            baks.dropLast(5).forEach { it.delete() }
+            val tmp = File(dir, "config.json.tmp")
+            tmp.writeText(out.toString(2))
+            if (!tmp.renameTo(f)) {
+                f.writeText(out.toString(2))
+                tmp.delete()
+            }
+        } catch (ex: Exception) {
+            dot("保存失败: ${ex.message}")
+            return
+        }
+        cfgRoot = out
+        AlertDialog.Builder(this)
+            .setMessage(L.t("cfg_saved"))
+            .setPositiveButton(L.t("btn_restart")) { _, _ -> send(ACTION_RESTART) }
+            .setNegativeButton(L.t("cancel"), null)
+            .show()
+    }
+
+    private fun dot(msg: String) {
+        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     private fun buildSettingsPage(): LinearLayout {
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val content = LinearLayout(this).apply {
@@ -1159,7 +1350,7 @@ class MainActivity : Activity() {
             val i = Intent(this, OmpServerService::class.java).setAction(action)
             startService(i)
         } catch (t: Throwable) {
-            try { File(filesDir, "app_log.txt").appendText("[send $action] $t\n") } catch (e: Exception) {}
+            android.util.Log.e("omp-ui", "send($action) failed", t)
         }
     }
 
@@ -1413,8 +1604,7 @@ class MainActivity : Activity() {
             prevServerActive = state != 0
         } catch (e: Exception) {}
         if (currentPage == 0) pullServerLog()
-        if (currentPage == 2) pullLog()
-        if (currentPage == 1) listFiles()
+        if (currentPage == 2) listFiles()
     }
 
     private fun fmtUptime(startedAt: Long): String {

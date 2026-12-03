@@ -49,7 +49,6 @@ class OmpServerService : Service() {
     private var mcpServer: McpServer? = null
     private var mcpPort = 0
     private var mcpToken = ""
-    private var logFile: File? = null
     private var serverLogOut: File? = null
     private var stateFile: File? = null
     private var frpcStateFile: File? = null
@@ -109,7 +108,6 @@ class OmpServerService : Service() {
             val dir = File(filesDir, "server").apply { mkdirs() }
             File(dir, "plugins").mkdirs()
             File(dir, "scriptfiles").mkdirs()
-            logFile = File(getExternalFilesDir(null), "app_log.txt")
             stateFile = File(filesDir, "state.txt")
             log("=== session ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())} ===")
             log("Data dir : ${dir.absolutePath}")
@@ -489,9 +487,7 @@ class OmpServerService : Service() {
     @Synchronized
     private fun log(s: String) {
         AppState.append(s)
-        logFile?.let { f ->
-            try { FileWriter(f, true).use { it.write(s + "\n") } } catch (e: IOException) {}
-        }
+        android.util.Log.d("omp-service", s)
         val now = System.currentTimeMillis()
         if (now - lastNotifyAt > 1500) {  // throttle notifications
             lastNotifyAt = now
@@ -778,8 +774,6 @@ class OmpServerService : Service() {
     private val mcpHost: McpHost = object : McpHost {
         override val serverDir: File
             get() = File(filesDir, "server").apply { mkdirs() }
-        override val appLogFile: File
-            get() = File(getExternalFilesDir(null), "app_log.txt")
         override val serverLogFile: File
             get() {
                 // 正常情况下服务把 stdout 写到 server_log.txt；

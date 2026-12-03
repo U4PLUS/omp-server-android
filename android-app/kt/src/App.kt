@@ -17,17 +17,6 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         ctx = applicationContext
-        // 仅主进程：清空以前的日志，开新会话头（服务进程不覆盖，避免冲掉 UI 标记）
-        if (isMainProcess()) {
-            for (dir in listOf(getExternalFilesDir(null), cacheDir, filesDir)) {
-                if (dir == null) continue
-                try {
-                    val f = File(dir, "app_log.txt")
-                    f.parentFile?.mkdirs()
-                    f.writeText("[APP START ${now()}]\n")
-                } catch (ignored: Exception) {}
-            }
-        }
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             var written = false
@@ -36,7 +25,6 @@ class App : Application() {
                 try {
                     val stack = Log.getStackTraceString(e)
                     File(dir, "crash.txt").appendText("==== crash ${now()} thread=${thread.name} ====\n$stack\nprev=$prev\n")
-                    File(dir, "app_log.txt").appendText("\n[CRASH] ${now()} thread=${thread.name}\n$stack\n")
                     written = true
                     break
                 } catch (ignored: Exception) {}
