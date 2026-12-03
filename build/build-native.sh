@@ -90,7 +90,7 @@ cmake --build "$BUILD_DIR/omp" --target Server -j "$(nproc 2>/dev/null || echo 4
 
 log "[1/4] 编译全部组件"
 # 组件目标名 = 目录名（如 Pawn, Vehicles, ...），逐个构建；产出 <name>.so
-COMPONENTS=(Pawn Vehicles Classes Checkpoints GangZones Menus Objects Pickups
+COMPONENTS=(CAPI Pawn Vehicles Classes Checkpoints GangZones Menus Objects Pickups
             TextDraws TextLabels Timers Variables Actors Console CustomModels
             Databases Dialogs LegacyConfig LegacyNetwork NPCs Recordings)
 for comp in "${COMPONENTS[@]}"; do
