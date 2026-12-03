@@ -142,7 +142,7 @@ App 内置 MCP（Model Context Protocol）服务端，局域网内的 AI 客户�
 ```
 
 - 版本号采用**日历序列**：正式版 `2026.12.3`（tag `v2026.12.3`），日常构建 `2026.12.3-dev.<构建号>`。
-- `versionCode` = `1000000000 + 自 2020-01-01 起的分钟数`（build.yml 与 release.yml 共用同一公式，跨 workflow 单调递增，避免两者各自的 `run_number` 互相倒挂），高于旧的 2.13.x（约 2.18 亿），可直接覆盖升级；`build-apk.sh` 用 `OMP_VERSION_CODE` / `OMP_VERSION_NAME` 覆盖清单里的版本号（写临时清单，不改仓库文件）。
+- `versionCode` = `1000000000 + 自 2020-01-01 起的秒数`（build.yml 与 release.yml 共用同一公式，跨 workflow 单调递增，避免两者各自的 `run_number` 互相倒挂），高于旧的 2.13.x（约 2.18 亿），可直接覆盖升级；`build-apk.sh` 用 `OMP_VERSION_CODE` / `OMP_VERSION_NAME` 覆盖清单里的版本号（写临时清单，不改仓库文件）。
 - App 检查顺序：`releases/latest/download/version.json`（正式 Release）→ 失败则回退 `releases/download/pre-release/version.json`，均经 `ghfast.top` 加速。
 - 有新版且 `versionCode` 更大时弹出 Material 风格面板，提供四个选项：**加速站下载 / GitHub 下载 / 暂不更新 / 忽略此版本**（忽略后同版本不再提示）。
 - 下载完成后校验 `sha256`，再用 `PackageInstaller` 交给系统安装器（`REQUEST_INSTALL_PACKAGES`，无需 FileProvider）。

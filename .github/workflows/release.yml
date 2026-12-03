@@ -97,9 +97,9 @@ jobs:
       - name: 计算本次构建版本号
         run: |
           # 日历版本：正式版用 tag（如 v2026.12.3）去掉 v；versionCode 单调递增
-          # 跨 workflow 单调递增：2020-01-01 起的分钟数，避免 build / release 各自的
-          # run_number 互相倒挂（release 的 run_number 远小于日常构建）。
-          VC=$(( 1000000000 + ($(date -u +%s) - 1577836800) / 60 ))
+          # 跨 workflow 单调递增：2020-01-01 起的秒数，避免 build / release 各自的
+          # run_number 互相倒挂，也不会出现同一分钟两个版本 code 相同。
+          VC=$(( 1000000000 + $(date -u +%s) - 1577836800 ))
           VN="${{ inputs.tag }}"
           case "$VN" in v*) VN="${VN#v}" ;; esac
           echo "OMP_VERSION_CODE=$VC" >> "$GITHUB_ENV"

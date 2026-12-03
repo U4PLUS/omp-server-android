@@ -61,11 +61,8 @@ object UpdateChecker {
         0L
     }
 
-    /** 启动时静默检查：24 小时内只查一次。 */
+    /** 每次启动都检查；被忽略的版本只在自动检查时跳过，手动检查仍会展示。 */
     fun autoCheck(activity: Activity, onNew: (UpdateInfo) -> Unit) {
-        val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val last = prefs.getLong(KEY_LAST_CHECK, 0L)
-        if (System.currentTimeMillis() - last < 24L * 3600_000L) return
         check(activity, false, onNew)
     }
 
@@ -85,7 +82,10 @@ object UpdateChecker {
                 }
                 val ignored = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .getLong(KEY_IGNORED, 0L)
-                if (info.versionCode <= currentVersionCode(activity) || info.versionCode <= ignored) {
+                // 手动检查时不受"忽略此版本"影响：忽略只屏蔽开机/启动自动提示。
+                val newer = info.versionCode > currentVersionCode(activity)
+                val suppressed = !manual && info.versionCode <= ignored
+                if (!newer || suppressed) {
                     if (manual) toast(activity, L.t("update_none") + " (" + info.versionName + ")")
                     return@post
                 }
