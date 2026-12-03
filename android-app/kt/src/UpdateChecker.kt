@@ -1,7 +1,6 @@
 package com.openmp.app
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -17,7 +16,6 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import java.util.Locale
 import java.util.concurrent.Executors
 
 /** version.json 的内容（由 CI 在每次构建时生成并随 Release 上传）。 */
@@ -63,14 +61,14 @@ object UpdateChecker {
     }
 
     /** 启动时静默检查：24 小时内只查一次。 */
-    fun autoCheck(activity: Activity) {
+    fun autoCheck(activity: Activity, onNew: (UpdateInfo) -> Unit) {
         val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val last = prefs.getLong(KEY_LAST_CHECK, 0L)
         if (System.currentTimeMillis() - last < 24L * 3600_000L) return
-        check(activity, false)
+        check(activity, false, onNew)
     }
 
-    fun check(activity: Activity, manual: Boolean) {
+    fun check(activity: Activity, manual: Boolean, onNew: (UpdateInfo) -> Unit) {
         if (manual) toast(activity, L.t("update_checking"))
         pool.execute {
             val info = fetch()
@@ -88,7 +86,7 @@ object UpdateChecker {
                     if (manual) toast(activity, L.t("update_none") + " (" + info.versionName + ")")
                     return@post
                 }
-                showUpdateDialog(activity, info)
+                onNew(info)
             }
         }
     }
@@ -127,30 +125,8 @@ object UpdateChecker {
         return null
     }
 
-    private fun showUpdateDialog(activity: Activity, info: UpdateInfo) {
-        val sizeText = if (info.size > 0)
-            String.format(Locale.US, "%.1f MB", info.size / 1048576.0) else ""
-        val msg = buildString {
-            append(L.t("update_current")).append(": ").append(currentVersionName(activity))
-            append("\n").append(L.t("update_latest")).append(": ").append(info.versionName)
-            if (sizeText.isNotEmpty()) append("  (").append(sizeText).append(")")
-            if (info.notes.isNotBlank()) append("\n\n").append(info.notes)
-        }
-        AlertDialog.Builder(activity)
-            .setTitle(L.t("update_new"))
-            .setMessage(msg)
-            .setPositiveButton(L.t("update_now")) { _, _ -> download(activity, info) }
-            .setNegativeButton(L.t("update_later"), null)
-            .show()
-    }
-
-    private fun download(activity: Activity, info: UpdateInfo) {
-        val dlg = AlertDialog.Builder(activity)
-            .setTitle(L.t("update_downloading"))
-            .setMessage("0%")
-            .setCancelable(false)
-            .create()
-        dlg.show()
+    /** 下载并校验；onProgress/onDone 都在主线程回调。 */
+    fun download(activity: Activity, info: UpdateInfo, onProgress: (Int) -> Unit, onDone: (File?) -> Unit) {
         pool.execute {
             var conn: HttpURLConnection? = null
             try {
@@ -178,30 +154,27 @@ object UpdateChecker {
                                 val pct = (done * 100 / total).toInt()
                                 if (pct != lastPct) {
                                     lastPct = pct
-                                    main.post { dlg.setMessage("$pct%") }
+                                    main.post { onProgress(pct) }
                                 }
                             }
                         }
                     }
                 }
-                main.post { dlg.setMessage(L.t("update_verifying")) }
+                main.post { onProgress(100) }
                 val sha = sha256(out)
                 if (info.sha256.isNotEmpty() && !sha.equals(info.sha256, true)) {
                     out.delete()
                     main.post {
-                        dlg.dismiss()
                         toast(activity, L.t("update_bad_hash"))
+                        onDone(null)
                     }
                     return@execute
                 }
-                main.post {
-                    dlg.dismiss()
-                    ApkInstaller.install(activity, out)
-                }
+                main.post { onDone(out) }
             } catch (e: Exception) {
                 main.post {
-                    dlg.dismiss()
                     toast(activity, L.t("update_fail") + ": " + e.message)
+                    onDone(null)
                 }
             } finally {
                 conn?.disconnect()

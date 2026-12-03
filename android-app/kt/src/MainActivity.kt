@@ -167,7 +167,7 @@ class MainActivity : Activity() {
             root.addView(buildBottomNav())
             setContentView(root)
             showPage(0)
-            UpdateChecker.autoCheck(this)
+            UpdateChecker.autoCheck(this) { showUpdateSheet(it) }
         } catch (t: Throwable) {
             android.util.Log.e("omp-ui", "MAIN UI FAILED", t)
             throw t
@@ -1288,7 +1288,7 @@ class MainActivity : Activity() {
             addView(tv("v" + UpdateChecker.currentVersionName(this@MainActivity) +
                 " (" + UpdateChecker.currentVersionCode(this@MainActivity) + ")", 13f, dimC()))
             addView(actionButton(L.t("update_check"), ButtonStyle.OUTLINED, "ic_refresh") {
-                UpdateChecker.check(this@MainActivity, true)
+                UpdateChecker.check(this@MainActivity, true) { showUpdateSheet(it) }
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)
@@ -1554,7 +1554,7 @@ class MainActivity : Activity() {
             })
         }
 
-    private fun frpSheet(titleText: String, onClose: (() -> Unit)? = null): Pair<Dialog, LinearLayout> {
+    private fun sheet(titleText: String, onClose: (() -> Unit)? = null): Pair<Dialog, LinearLayout> {
         val d = Dialog(this)
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1575,7 +1575,7 @@ class MainActivity : Activity() {
     }
 
     private fun showFrpDialog() {
-        val (d, sheet) = frpSheet(L.t("frp_title"))
+        val (d, sheet) = sheet(L.t("frp_title"))
         sheet.addView(tv(L.t("frp_note"), 11f, dimC()).apply { setPadding(0, dp(6), 0, dp(12)) })
 
         // 状态卡：运行状态 + 服务器地址 + 代理条数
@@ -1708,7 +1708,7 @@ class MainActivity : Activity() {
     }
 
     private fun showFrpLog() {
-        val (d, sheet) = frpSheet(L.t("frp_open_log"))
+        val (d, sheet) = sheet(L.t("frp_open_log"))
         val logView = TextView(this).apply {
             setText(readFrpLogText())
             textSize = 10.5f
@@ -1736,6 +1736,86 @@ class MainActivity : Activity() {
         sheet.addView(btns)
         showSheet(d, sheet)
         scrollBottom(sv)
+    }
+
+    // ---------- 版本更新（Material 风格弹层） ----------
+
+    private fun showUpdateSheet(info: UpdateInfo) {
+        val sizeText = if (info.size > 0)
+            String.format(Locale.US, "%.1f MB", info.size / 1048576.0) else ""
+        val (d, sheet) = sheet(L.t("update_title"))
+        sheet.addView(tv(L.t("update_new"), 12f, dimC()).apply { setPadding(0, dp(4), 0, dp(12)) })
+
+        val c = card(containerHighC(), 18, 14)
+        c.addView(tv(L.t("update_current") + ": v" + UpdateChecker.currentVersionName(this@MainActivity), 12f, dimC()))
+        c.addView(tv(
+            L.t("update_latest") + ": v" + info.versionName +
+                (if (sizeText.isNotEmpty()) "  (" + sizeText + ")" else ""),
+            16f, textC(), true
+        ).apply { setPadding(0, dp(8), 0, 0) })
+        if (info.notes.isNotBlank()) {
+            c.addView(divider().apply { setPadding(0, dp(10), 0, 0) })
+            c.addView(tv(info.notes, 12f, dimC()).apply { setPadding(0, dp(10), 0, 0) })
+        }
+        sheet.addView(c)
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(14), 0, 0)
+        }
+        row.addView(actionButton(L.t("update_now"), ButtonStyle.FILLED, "ic_download") {
+            d.dismiss()
+            showUpdateProgress(info)
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f) })
+        row.addView(actionButton(L.t("update_later"), ButtonStyle.TEXT, null) {
+            d.dismiss()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(46)
+            ).apply { marginStart = dp(6) }
+        })
+        sheet.addView(row)
+        showSheet(d, sheet)
+    }
+
+    private fun showUpdateProgress(info: UpdateInfo) {
+        val (d, sheet) = sheet(L.t("update_downloading"))
+        d.setCancelable(false)
+        val pct = tv("0%", 30f, textC(), true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(12))
+        }
+        sheet.addView(pct)
+        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            progressTintList = ColorStateList.valueOf(accentC())
+            progressBackgroundTintList = ColorStateList.valueOf(outlineVariant())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(6))
+        }
+        sheet.addView(bar)
+        val hint = tv(L.t("update_verifying"), 12f, dimC()).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, 0)
+            visibility = View.INVISIBLE
+        }
+        sheet.addView(hint)
+        showSheet(d, sheet)
+
+        UpdateChecker.download(
+            this,
+            info,
+            onProgress = { p ->
+                bar.progress = p
+                pct.text = "$p%"
+                if (p >= 100) hint.visibility = View.VISIBLE
+            },
+            onDone = { f ->
+                d.dismiss()
+                if (f != null) ApkInstaller.install(this, f)
+            }
+        )
     }
 
     private fun readFrpLogText(): String = try {
