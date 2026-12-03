@@ -82,8 +82,6 @@ jobs:
           echo "KOTLINC_HOME=$GITHUB_WORKSPACE/build/kotlinc" >> "$GITHUB_ENV"
 
       - name: 从源码构建 native → components-bundle
-        env:
-          ANDROID_NDK_HOME: "$ANDROID_NDK_HOME"
         run: |
           chmod +x build/build-native.sh build/fetch-plugin-deps.sh
           ./build/fetch-plugin-deps.sh
