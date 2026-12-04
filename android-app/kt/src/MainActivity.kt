@@ -83,6 +83,29 @@ class MainActivity : Activity() {
     private fun greenC(): Int = col("#146C2E", "#6DD58C")
     private fun amberC(): Int = col("#8A5100", "#FFB74D")
 
+    private fun statusColor(state: Int): Int = when (state) {
+        0 -> redC()
+        1 -> amberC()
+        else -> greenC()
+    }
+
+    /** 整张 1:1 状态卡用状态色表达：10% 状态色背景 + 状态色描边。 */
+    private fun applyStatusCard(state: Int) {
+        if (state == lastStatusState) return
+        lastStatusState = state
+        val c = statusColor(state)
+        val tint = blend(containerHighC(), c, 0.10f)
+        val border = Color.argb(230, Color.red(c), Color.green(c), Color.blue(c))
+        statusCardRef?.background = rounded(tint, 24, 1.5f, border)
+    }
+
+    private fun blend(base: Int, over: Int, ratio: Float): Int {
+        val r = (Color.red(base) * (1f - ratio) + Color.red(over) * ratio).toInt()
+        val g = (Color.green(base) * (1f - ratio) + Color.green(over) * ratio).toInt()
+        val b = (Color.blue(base) * (1f - ratio) + Color.blue(over) * ratio).toInt()
+        return Color.argb(Color.alpha(base), r, g, b)
+    }
+
     private val prefs get() = getSharedPreferences("omp", Context.MODE_PRIVATE)
     private lateinit var serverDir: File
     private lateinit var fileCurrentDir: File
@@ -101,6 +124,8 @@ class MainActivity : Activity() {
     private var uptimeText: TextView? = null
     private var gmText: TextView? = null
     private var errText: TextView? = null
+    private var statusCardRef: LinearLayout? = null
+    private var lastStatusState = -1
     private var frpStatusText: TextView? = null
     private var pathText: TextView? = null
     private var fileListBox: LinearLayout? = null
@@ -303,14 +328,8 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
                 .apply { marginEnd = dp(8) }
         }
-        val badge = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { bottomMargin = dp(8) }
-            setImageDrawable(loadIcon("ic_server"))
-            setColorFilter(accentC(), PorterDuff.Mode.SRC_IN)
-            setPadding(dp(7), dp(7), dp(7), dp(7))
-            background = rounded(secondaryContainer(), 999)
-        }
-        statusCard.addView(badge)
+        statusCardRef = statusCard
+        lastStatusState = -1
         stateText = tv("--", 24f, textC(), true).apply {
             isSingleLine = true
             setAutoSizeTextTypeUniformWithConfiguration(16, 24, 1, TypedValue.COMPLEX_UNIT_SP)
@@ -2031,11 +2050,8 @@ class MainActivity : Activity() {
             1 -> L.t("state_starting")
             else -> L.t("state_running")
         }
-        stateText?.setTextColor(when (state) {
-            0 -> redC()
-            1 -> amberC()
-            else -> greenC()
-        })
+        stateText?.setTextColor(statusColor(state))
+        applyStatusCard(state)
         errText?.text = if (err.isNotEmpty()) L.t("state_error") + ": " + err else ""
         errText?.visibility = if (err.isNotEmpty()) View.VISIBLE else View.GONE
         portText?.text = if (port > 0) port.toString() else "—"
