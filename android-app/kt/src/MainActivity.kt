@@ -57,31 +57,55 @@ class MainActivity : Activity() {
         private const val ACTION_FRPC_STOP = "com.openmp.app.FRPC_STOP"
     }
 
-    // ---------- Material 3 设计令牌 ----------
-    private fun isDark(): Boolean = when (darkOverride) {
-        "light" -> false
-        "dark" -> true
-        else -> (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
-    }
+    // ---------- 设计令牌（由当前主题提供） ----------
+    private var theme: AppTheme = AppTheme.M3_LIGHT
+    private var palette: ThemePalette = Themes.palette(AppTheme.M3_LIGHT)
+    private var backdrop: GlassBackdropDrawable? = null
 
+    private fun isDark(): Boolean = theme.dark
+
+    /** 旧代码里偶发的自定义色对，仍按明暗取；主题色请优先用下面的具名函数。 */
     private fun col(l: String, d: String): Int = Color.parseColor(if (isDark()) d else l)
 
-    private fun bgC(): Int = col("#FEF7FF", "#141218")                 // surface
-    private fun surfaceC(): Int = col("#FEF7FF", "#141218")
-    private fun containerC(): Int = col("#F3EDF7", "#211F26")          // surface container
-    private fun containerHighC(): Int = col("#ECE6F0", "#2B2930")      // surface container high
-    private fun textC(): Int = col("#1D1B20", "#E6E0E9")               // on surface
-    private fun dimC(): Int = col("#49454F", "#CAC4D0")                // on surface variant
-    private fun accentC(): Int = col("#6750A4", "#D0BCFF")             // primary
-    private fun onAccent(): Int = col("#FFFFFF", "#381E72")            // on primary
-    private fun secondaryContainer(): Int = col("#E8DEF8", "#4A4458")
-    private fun onSecondaryContainer(): Int = col("#1D192B", "#E8DEF8")
-    private fun outlineC(): Int = col("#79747E", "#938F99")
-    private fun outlineVariant(): Int = col("#CAC4D0", "#49454F")
-    private fun redC(): Int = col("#B3261E", "#F2B8B5")
-    private fun greenC(): Int = col("#146C2E", "#6DD58C")
-    private fun amberC(): Int = col("#8A5100", "#FFB74D")
+    private fun bgC(): Int = palette.bg
+    private fun surfaceC(): Int = palette.surface
+    private fun containerC(): Int = palette.container
+    private fun containerHighC(): Int = palette.containerHigh
+    private fun textC(): Int = palette.text
+    private fun dimC(): Int = palette.dim
+    private fun accentC(): Int = palette.accent
+    private fun onAccent(): Int = palette.onAccent
+    private fun secondaryContainer(): Int = palette.secondaryContainer
+    private fun onSecondaryContainer(): Int = palette.onSecondaryContainer
+    private fun outlineC(): Int = palette.outline
+    private fun outlineVariant(): Int = palette.outlineVariant
+    private fun redC(): Int = palette.red
+    private fun greenC(): Int = palette.green
+    private fun amberC(): Int = palette.amber
+
+    private fun statusColor(state: Int): Int = when (state) {
+        0 -> redC()
+        1 -> amberC()
+        else -> greenC()
+    }
+
+    /** 状态卡：用边框颜色表达运行/启动/停止，并给背景叠一层很淡的状态色。 */
+    private fun applyStatusCard(state: Int) {
+        if (state == lastStatusState) return
+        lastStatusState = state
+        val c = statusColor(state)
+        val base = containerHighC()
+        val tint = blend(base, c, 0.10f)
+        val border = Color.argb(230, Color.red(c), Color.green(c), Color.blue(c))
+        statusCardRef?.background = rounded(tint, 24, 1.5f, border)
+    }
+
+    private fun blend(base: Int, over: Int, ratio: Float): Int {
+        val r = (Color.red(base) * (1f - ratio) + Color.red(over) * ratio).toInt()
+        val g = (Color.green(base) * (1f - ratio) + Color.green(over) * ratio).toInt()
+        val b = (Color.blue(base) * (1f - ratio) + Color.blue(over) * ratio).toInt()
+        return Color.argb(Color.alpha(base), r, g, b)
+    }
 
     private val prefs get() = getSharedPreferences("omp", Context.MODE_PRIVATE)
     private lateinit var serverDir: File
@@ -101,6 +125,8 @@ class MainActivity : Activity() {
     private var uptimeText: TextView? = null
     private var gmText: TextView? = null
     private var errText: TextView? = null
+    private var statusCardRef: LinearLayout? = null
+    private var lastStatusState = -1
     private var frpStatusText: TextView? = null
     private var pathText: TextView? = null
     private var fileListBox: LinearLayout? = null
@@ -121,6 +147,9 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (MainActivity.userLang != null) L.lang = MainActivity.userLang!! else L.init(resources.configuration.locale.language)
         darkOverride = prefs.getString("dark_mode", "auto") ?: "auto"
+        theme = AppTheme.from(prefs.getString("app_theme", null))
+            ?: AppTheme.legacy(this, darkOverride)
+        palette = Themes.palette(theme)
         // App 启动：若服务器进程未在运行（心跳过期），清掉旧状态与旧日志；重启服务器后再重新产生
         try {
             val sf = File(filesDir, "state.txt")
@@ -158,7 +187,13 @@ class MainActivity : Activity() {
 
             root = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(bgC())
+                if (palette.glass) {
+                    val bd = GlassBackdropDrawable(palette)
+                    backdrop = bd
+                    background = bd
+                } else {
+                    setBackgroundColor(bgC())
+                }
             }
             root.addView(buildTopBar())
             pageBox = LinearLayout(this).apply {
@@ -176,6 +211,16 @@ class MainActivity : Activity() {
             throw t
         }
         tick()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        backdrop?.start()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        backdrop?.stop()
     }
 
     // ---------- 顶部 App Bar ----------
@@ -275,6 +320,15 @@ class MainActivity : Activity() {
         }
         pageBox.addView(page, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
+        // 页面切换：淡入 + 轻微上移，替代生硬的瞬间替换
+        page.alpha = 0f
+        page.translationY = dp(10).toFloat()
+        page.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(200L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .start()
         if (i == 0) scrollBottom(serverLogScroll)
         for ((j, item) in navItems.withIndex()) {
             val on = j == i
@@ -303,14 +357,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
                 .apply { marginEnd = dp(8) }
         }
-        val badge = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { bottomMargin = dp(8) }
-            setImageDrawable(loadIcon("ic_server"))
-            setColorFilter(accentC(), PorterDuff.Mode.SRC_IN)
-            setPadding(dp(7), dp(7), dp(7), dp(7))
-            background = rounded(secondaryContainer(), 999)
-        }
-        statusCard.addView(badge)
+        statusCardRef = statusCard
         stateText = tv("--", 24f, textC(), true).apply {
             isSingleLine = true
             setAutoSizeTextTypeUniformWithConfiguration(16, 24, 1, TypedValue.COMPLEX_UNIT_SP)
@@ -1165,25 +1212,42 @@ class MainActivity : Activity() {
             })
             addView(row)
             addView(divider().apply { setPadding(0, 0, 0, 0); layoutParams = lp(marginTop = 14, marginBottom = 6) })
-            addView(tv(L.t("set_darkmode"), 13f, dimC(), true))
-            val dm = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, dp(6), 0, 0)
+            addView(tv(L.t("set_theme"), 13f, dimC(), true))
+            val themeBox = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(2), 0, 0)
             }
-            val modes = listOf(
-                "auto" to L.t("set_dark_auto"),
-                "light" to L.t("set_dark_light"),
-                "dark" to L.t("set_dark_dark")
-            )
-            for ((idx, m) in modes.withIndex()) {
-                dm.addView(chip(m.second, darkOverride == m.first) {
-                    prefs.edit().putString("dark_mode", m.first).apply()
-                    recreate()
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { if (idx < 2) marginEnd = dp(8) }
-                })
+            val all = AppTheme.entries
+            var k = 0
+            while (k < all.size) {
+                val row = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(4), 0, 0)
+                }
+                for (n in 0 until 2) {
+                    val idx = k + n
+                    if (idx >= all.size) {
+                        row.addView(View(this@MainActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                        })
+                        continue
+                    }
+                    val t = all[idx]
+                    row.addView(chip(L.t(t.labelKey), theme == t) {
+                        prefs.edit()
+                            .putString("app_theme", t.key)
+                            .putString("dark_mode", if (t.dark) "dark" else "light")
+                            .apply()
+                        recreate()
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                            .apply { if (n == 0) marginEnd = dp(8) }
+                    })
+                }
+                themeBox.addView(row)
+                k += 2
             }
-            addView(dm)
+            addView(themeBox)
         })
 
         // FTP
@@ -1512,7 +1576,12 @@ class MainActivity : Activity() {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
             setColor(color)
-            if (strokeDp > 0f) setStroke(dp(1), strokeColor)
+            // 玻璃主题默认给所有圆角元素加一圈半透明高光描边
+            if (strokeDp > 0f) {
+                setStroke(dp(strokeDp.toInt().coerceAtLeast(1)), strokeColor)
+            } else if (palette.glass && Color.alpha(color) > 0) {
+                setStroke(dp(1), palette.glassStroke())
+            }
         }
 
     private fun rippleBg(color: Int, content: Drawable, mask: Drawable? = null): RippleDrawable =
@@ -2031,11 +2100,8 @@ class MainActivity : Activity() {
             1 -> L.t("state_starting")
             else -> L.t("state_running")
         }
-        stateText?.setTextColor(when (state) {
-            0 -> redC()
-            1 -> amberC()
-            else -> greenC()
-        })
+        stateText?.setTextColor(statusColor(state))
+        applyStatusCard(state)
         errText?.text = if (err.isNotEmpty()) L.t("state_error") + ": " + err else ""
         errText?.visibility = if (err.isNotEmpty()) View.VISIBLE else View.GONE
         portText?.text = if (port > 0) port.toString() else "—"
@@ -2047,7 +2113,7 @@ class MainActivity : Activity() {
             1 -> L.t("state_starting")
             else -> L.t("state_running")
         }.replace("● ", "")
-        topChipDot?.background = rounded(when (state) { 0 -> redC(); 1 -> amberC(); else -> greenC() }, 999)
+        topChipDot?.background = rounded(statusColor(state), 999)
         // 服务器从"运行/启动中"转为"已停止"：清空服务器日志（仅 server_log.txt，不动 app 日志）
         try {
             if (prevServerActive && state == 0) {
