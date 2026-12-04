@@ -17,7 +17,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -734,61 +738,136 @@ class MainActivity : Activity() {
 
     /** 配置项注释：完整路径 -> (显示名, 说明)。未收录的键回退显示原始 key。 */
     private val cfgDocs: Map<String, Pair<String, String>> = mapOf(
+        // 根级
         "announce" to ("公开服务器" to "是否把服务器公告到 open.mp 主列表"),
         "name" to ("服务器名称" to "显示在服务器列表和登录界面的名字"),
         "max_players" to ("最大玩家数" to "服务器允许同时在线的玩家上限"),
         "password" to ("服务器密码" to "留空表示无密码"),
-        "language" to ("语言" to "默认语言"),
+        "language" to ("语言" to "服务器默认语言，例如 Chinese；留空跟随客户端"),
         "website" to ("网站" to "服务器网站地址"),
         "logo" to ("Logo 地址" to "服务器列表显示的图标 URL"),
-        "banners" to ("横幅地址" to "多个地址用英文逗号分隔"),
-        "discord.invite" to ("Discord 邀请" to "服务器 Discord 邀请链接"),
         "enable_query" to ("允许查询" to "允许服务器浏览器 / 查询工具获取信息"),
-        "chat_input_filter" to ("聊天输入过滤" to "是否过滤聊天输入"),
-        "max_bots" to ("最大机器人" to ""),
-        "sleep" to ("主循环休眠 (ms)" to "数值越大 CPU 占用越低"),
-        "use_dyn_ticks" to ("动态 Tick" to ""),
-        "game" to ("游戏" to ""),
+        "chat_input_filter" to ("聊天输入过滤" to "过滤聊天输入中的非法字符"),
+        "max_bots" to ("最大机器人" to "允许连接的 NPC 上限，0 表示不限制"),
+        "sleep" to ("主循环休眠 (ms)" to "每帧休眠毫秒数，越大 CPU 占用越低、响应越慢"),
+        "use_dyn_ticks" to ("动态 Tick" to "按负载自动调整 tick 频率，降低空闲时的占用"),
+
+        // 横幅 / Discord
+        "banners" to ("横幅" to "服务器列表页的横幅图片，分深色 / 浅色两套"),
+        "banners.dark" to ("深色横幅" to "深色主题下的横幅图片 URL"),
+        "banners.light" to ("浅色横幅" to "浅色主题下的横幅图片 URL"),
+        "discord" to ("Discord" to "Discord 邀请信息"),
+        "discord.invite" to ("Discord 邀请" to "服务器 Discord 邀请链接"),
+
+        // 游戏规则
+        "game" to ("游戏" to "游戏规则与同步相关的全局设置"),
         "game.mode" to ("游戏模式" to "gamemode 名称，如 simpletdm"),
-        "game.map" to ("地图" to ""),
-        "game.time" to ("时间" to "0-23"),
-        "game.weather" to ("天气" to "0-20"),
-        "game.gravity" to ("重力" to ""),
-        "game.chat_radius" to ("聊天范围" to ""),
-        "game.nametag_draw_distance" to ("名牌绘制距离" to ""),
-        "game.player_marker_draw_distance" to ("玩家标记距离" to ""),
-        "network" to ("网络" to ""),
+        "game.map" to ("地图" to "地图名称，显示在服务器信息里"),
+        "game.time" to ("时间" to "游戏内时间，0-23"),
+        "game.weather" to ("天气" to "天气 ID，0-20"),
+        "game.gravity" to ("重力" to "重力系数，默认 0.008，数值越大下落越快"),
+        "game.chat_radius" to ("聊天范围" to "聊天距离（米），需开启“启用聊天范围”"),
+        "game.use_chat_radius" to ("启用聊天范围" to "超出范围的玩家收不到聊天"),
+        "game.nametag_draw_radius" to ("名牌绘制距离" to "玩家名牌的绘制半径（米）"),
+        "game.use_nametags" to ("显示名牌" to "是否绘制玩家头顶名牌"),
+        "game.use_nametag_los" to ("名牌视线检测" to "被墙体遮挡时隐藏名牌"),
+        "game.player_marker_draw_radius" to ("玩家标记距离" to "玩家标记的绘制半径（米）"),
+        "game.use_player_marker_draw_radius" to ("限制标记距离" to "只在设定半径内绘制玩家标记"),
+        "game.player_marker_mode" to ("玩家标记模式" to "0 关闭 / 1 雷达 / 2 世界标记"),
+        "game.allow_interior_weapons" to ("室内武器" to "室内是否允许使用武器"),
+        "game.death_drop_amount" to ("死亡掉落金钱" to "死亡时掉落的现金数量，0 不掉落"),
+        "game.group_player_objects" to ("玩家对象分组" to "按组批量同步玩家对象，略微省带宽"),
+        "game.lag_compensation_mode" to ("延迟补偿" to "0 关闭 / 1 开启，用于缓解高延迟射击"),
+        "game.use_all_animations" to ("允许所有动画" to "放开动画库限制"),
+        "game.use_entry_exit_markers" to ("进出门标记" to "显示可进入建筑的门标记"),
+        "game.use_instagib" to ("一击必杀" to "开启后任何命中都直接击杀"),
+        "game.use_manual_engine_and_lights" to ("手动引擎与灯光" to "由脚本控制引擎和灯光状态"),
+        "game.use_player_ped_anims" to ("行人动画" to "允许玩家使用行人（NPC）动画"),
+        "game.use_stunt_bonuses" to ("特技奖励" to "开启特技动作的金钱奖励"),
+        "game.use_vehicle_friendly_fire" to ("载具友伤" to "同一载具内玩家能否互相伤害"),
+        "game.use_zone_names" to ("区域名称" to "显示玩家所在区域的名字"),
+        "game.validate_animations" to ("校验动画" to "拒绝非法的动画 ID，防止客户端崩溃"),
+        "game.vehicle_respawn_time" to ("载具重生时间" to "载具被摧毁后重新生成的时间（毫秒）"),
+
+        // 网络
+        "network" to ("网络" to "端口、同步频率与传输参数"),
         "network.port" to ("服务器端口" to "游戏使用的 UDP/TCP 端口"),
         "network.bind" to ("绑定地址" to "留空表示监听所有网卡"),
-        "network.public_addr" to ("公网地址" to "FRP 等场景可填"),
-        "network.use_lan_mode" to ("局域网模式" to ""),
-        "network.allow_037_clients" to ("允许 0.3.7 客户端" to ""),
-        "network.mtu" to ("MTU" to "一般保持默认"),
-        "network.stream_rate" to ("流速率" to ""),
-        "network.stream_radius" to ("流半径" to ""),
-        "network.player_timeout" to ("玩家超时" to ""),
-        "pawn" to ("脚本" to ""),
+        "network.public_addr" to ("公网地址" to "FRP 等场景可填，用于公告公网地址"),
+        "network.use_lan_mode" to ("局域网模式" to "跳过公网地址检测，仅局域网内使用"),
+        "network.allow_037_clients" to ("允许 0.3.7 客户端" to "兼容 SA-MP 0.3.7 客户端连接"),
+        "network.use_omp_encryption" to ("open.mp 加密" to "启用 open.mp 的加密协议，客户端需支持"),
+        "network.mtu" to ("MTU" to "最大传输单元，默认 576，一般保持默认"),
+        "network.multiplier" to ("带宽倍数" to "数据包发送频率倍率，默认 10"),
+        "network.stream_rate" to ("流速率" to "实体流加载的检查间隔（毫秒）"),
+        "network.stream_radius" to ("流半径" to "实体流加载半径（米）"),
+        "network.player_timeout" to ("玩家超时" to "无响应多久后断开玩家（毫秒）"),
+        "network.on_foot_sync_rate" to ("步行同步" to "步行状态同步间隔（毫秒）"),
+        "network.in_vehicle_sync_rate" to ("载具同步" to "载具状态同步间隔（毫秒）"),
+        "network.aiming_sync_rate" to ("瞄准同步" to "瞄准状态同步间隔（毫秒）"),
+        "network.player_marker_sync_rate" to ("标记同步" to "玩家标记同步间隔（毫秒）"),
+        "network.time_sync_rate" to ("时间同步" to "游戏时间同步间隔（毫秒）"),
+        "network.acks_limit" to ("确认包上限" to "等待确认的数据包上限"),
+        "network.messages_limit" to ("消息队列上限" to "每个玩家待发送消息的上限"),
+        "network.message_hole_limit" to ("消息空洞上限" to "乱序消息空洞超过此值按丢包处理"),
+        "network.grace_period" to ("连接宽限期" to "进入服务器后的缓冲时间（毫秒）"),
+        "network.minimum_connection_time" to ("最短连接时长" to "短于该时长的连接不计入限制（毫秒）"),
+        "network.minimum_send_bits_per_second" to ("最低发送带宽" to "每玩家最低发送速率（bit/s）"),
+        "network.cookie_reseed_time" to ("Cookie 刷新" to "连接 Cookie 的重新生成间隔（毫秒）"),
+        "network.limits_ban_time" to ("超限封禁" to "触发连接限制后的封禁时长（毫秒）"),
+        "network.http_threads" to ("HTTP 线程数" to "内置 HTTP 客户端的工作线程数"),
+
+        // NPC
+        "npc" to ("NPC" to "NPC 的同步频率与跳帧参数"),
+        "npc.process_update_rate" to ("NPC 更新间隔" to "NPC 逻辑更新间隔（毫秒）"),
+        "npc.on_foot_sync_rate" to ("步行同步" to "NPC 步行同步间隔（毫秒）"),
+        "npc.in_vehicle_sync_rate" to ("载具同步" to "NPC 载具同步间隔（毫秒）"),
+        "npc.aiming_sync_rate" to ("瞄准同步" to "NPC 瞄准同步间隔（毫秒）"),
+        "npc.on_foot_sync_skip_update_limit" to ("步行跳帧上限" to "步行同步最多跳过的帧数"),
+        "npc.in_vehicle_sync_skip_update_limit" to ("载具跳帧上限" to "载具同步最多跳过的帧数"),
+        "npc.aim_sync_skip_update_limit" to ("瞄准跳帧上限" to "瞄准同步最多跳过的帧数"),
+
+        // 脚本
+        "pawn" to ("脚本" to "主脚本、附属脚本与传统插件"),
         "pawn.main_scripts" to ("主脚本" to "自动检测 gamemodes/ 下的 .amx，保存为名称（不带后缀）"),
         "pawn.side_scripts" to ("附属脚本" to "自动检测 filterscripts/ 下的 .amx，保存为 filterscripts/名称"),
         "pawn.legacy_plugins" to ("传统插件" to "自动检测 plugins/ 下的 .so，保存为名称（不带后缀）"),
-        "rcon" to ("远程控制台" to ""),
-        "rcon.enable" to ("启用 RCON" to ""),
-        "rcon.password" to ("RCON 密码" to "务必修改默认密码"),
-        "logging" to ("日志" to ""),
-        "logging.enable" to ("写日志文件" to ""),
-        "logging.file" to ("日志文件名" to ""),
-        "logging.use_timestamp" to ("日志带时间戳" to ""),
-        "npc" to ("NPC" to ""),
-        "artwork" to ("封面" to ""),
-        "artwork.enable" to ("启用封面" to ""),
-        "artwork.port" to ("封面端口" to ""),
-        "discord" to ("Discord" to ""),
-        "sampvoice" to ("SampVoice 语音" to "open.mp Android 扩展，非原版配置"),
-        "sampvoice.port" to ("语音端口" to ""),
-        "sampvoice.threads" to ("语音线程数" to ""),
-        "sampvoice.updaterate" to ("语音更新率" to "")
-    )
 
+        // RCON
+        "rcon" to ("远程控制台" to "RCON 相关设置"),
+        "rcon.enable" to ("启用 RCON" to "允许远程控制台连接服务器"),
+        "rcon.password" to ("RCON 密码" to "务必修改默认密码"),
+        "rcon.allow_teleport" to ("允许传送" to "允许通过 RCON 传送玩家"),
+
+        // 日志
+        "logging" to ("日志" to "日志文件与记录内容"),
+        "logging.enable" to ("写日志文件" to "关闭后不再生成日志"),
+        "logging.file" to ("日志文件名" to "相对服务器根目录的文件名"),
+        "logging.use_timestamp" to ("日志带时间戳" to "每行日志前加时间"),
+        "logging.timestamp_format" to ("时间戳格式" to "strftime 语法，例如 [%Y-%m-%dT%H:%M:%S%z]"),
+        "logging.use_prefix" to ("日志级别前缀" to "在日志行前加级别，如 [info]"),
+        "logging.log_chat" to ("记录聊天" to "把玩家聊天写进日志"),
+        "logging.log_connection_messages" to ("记录连接" to "记录玩家连接与断开"),
+        "logging.log_deaths" to ("记录死亡" to "记录玩家死亡信息"),
+        "logging.log_queries" to ("记录查询" to "记录服务器浏览器查询"),
+        "logging.log_cookies" to ("记录 Cookie" to "记录连接 Cookie 交换，调试用"),
+        "logging.log_sqlite" to ("记录 SQLite" to "记录 SQLite 操作"),
+        "logging.log_sqlite_queries" to ("记录 SQL 语句" to "记录具体 SQL 查询，日志会很大"),
+
+        // 封面 / 资源服务
+        "artwork" to ("封面" to "服务器封面与模型下载服务"),
+        "artwork.enable" to ("启用封面" to "开启封面 / 模型下载服务"),
+        "artwork.port" to ("封面端口" to "资源服务监听的端口"),
+        "artwork.cdn" to ("CDN 前缀" to "资源下载地址前缀，留空使用内置服务"),
+        "artwork.models_path" to ("模型目录" to "模型文件所在目录（相对服务器根目录）"),
+        "artwork.web_server_bind" to ("绑定地址" to "资源服务绑定地址，留空监听所有网卡"),
+
+        // SampVoice
+        "sampvoice" to ("SampVoice 语音" to "open.mp Android 扩展，非原版配置"),
+        "sampvoice.port" to ("语音端口" to "语音服务使用的 UDP 端口"),
+        "sampvoice.threads" to ("语音线程数" to "语音编码与网络线程数"),
+        "sampvoice.updaterate" to ("语音更新率" to "语音位置更新间隔（毫秒）")
+    )
     private fun cfgDoc(path: String): Pair<String, String> {
         cfgDocs[path]?.let { return it }
         return path.substringAfterLast('.') to ""
@@ -878,8 +957,7 @@ class MainActivity : Activity() {
             val k = keys.next()
             val v = obj.opt(k)
             val (label, hint) = cfgDoc(k)
-            box.addView(sectionCard(label) {
-                if (hint.isNotEmpty()) addView(tv(hint, 12f, dimC()).apply { setPadding(0, 0, 0, dp(6)) })
+            box.addView(sectionCard(label, hint) {
                 if (v is JSONObject) renderObject(v, k, this) else addField(v, k, this, "", "")
             })
         }
@@ -895,8 +973,7 @@ class MainActivity : Activity() {
             val (label, hint) = cfgDoc(path)
             if (v is JSONObject) {
                 if (!first) parent.addView(divider())
-                parent.addView(tv(label, 15f, textC(), true).apply { setPadding(0, dp(12), 0, dp(2)) })
-                if (hint.isNotEmpty()) parent.addView(tv(hint, 12f, dimC()))
+                parent.addView(cfgLabel(label, hint, 15f, true).apply { setPadding(0, dp(12), 0, dp(2)) })
                 renderObject(v, path, parent)
             } else {
                 if (!first) parent.addView(divider())
@@ -918,8 +995,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
-            col.addView(tv(label.ifEmpty { path }, 15f, textC()))
-            if (hint.isNotEmpty()) col.addView(tv(hint, 12f, dimC()))
+            col.addView(cfgLabel(label.ifEmpty { path }, hint, 15f))
             sw.isChecked = value
             row.addView(col)
             row.addView(sw)
@@ -934,8 +1010,7 @@ class MainActivity : Activity() {
             return
         }
 
-        parent.addView(tv(label.ifEmpty { path }, 15f, textC()).apply { setPadding(0, dp(8), 0, dp(2)) })
-        if (hint.isNotEmpty()) parent.addView(tv(hint, 12f, dimC()).apply { setPadding(0, 0, 0, dp(4)) })
+        parent.addView(cfgLabel(label.ifEmpty { path }, hint, 15f).apply { setPadding(0, dp(8), 0, dp(2)) })
 
         val kind = when (value) {
             is Int -> "int"
@@ -961,8 +1036,7 @@ class MainActivity : Activity() {
     /** gamemodes / filterscripts / plugins 列表：扫描目录生成可选项，点击即添加/取消。 */
     private fun addListField(value: JSONArray, path: String, parent: LinearLayout, label: String, hint: String,
                              dirName: String, ext: String) {
-        parent.addView(tv(label.ifEmpty { path }, 15f, textC()).apply { setPadding(0, dp(8), 0, dp(2)) })
-        if (hint.isNotEmpty()) parent.addView(tv(hint, 12f, dimC()).apply { setPadding(0, 0, 0, dp(6)) })
+        parent.addView(cfgLabel(label.ifEmpty { path }, hint, 15f).apply { setPadding(0, dp(8), 0, dp(2)) })
 
         val current = (0 until value.length()).map { value.opt(it).toString() }
             .filter { it.isNotEmpty() }
@@ -1474,12 +1548,35 @@ class MainActivity : Activity() {
             setPadding(dp(paddingDp), dp(paddingDp), dp(paddingDp), dp(paddingDp))
         }
 
-    private fun sectionCard(title: String?, block: LinearLayout.() -> Unit): LinearLayout {
+    /** 标题后的 ⓘ：点击弹出中文说明，避免每个选项都常驻一行注释。 */
+    private fun attachHint(label: TextView, title: String, hint: String): TextView {
+        if (hint.isEmpty()) return label
+        val base = label.text.toString()
+        val sp = SpannableStringBuilder(base).append("  ⓘ")
+        sp.setSpan(RelativeSizeSpan(0.8f), base.length + 2, base.length + 3, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sp.setSpan(ForegroundColorSpan(dimC()), base.length + 2, base.length + 3, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        label.text = sp
+        label.setOnClickListener { showCfgHint(title, hint) }
+        return label
+    }
+
+    private fun cfgLabel(text: String, hint: String, size: Float, bold: Boolean = false): TextView =
+        attachHint(tv(text, size, textC(), bold), text, hint)
+
+    private fun showCfgHint(title: String, hint: String) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(hint)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
+    private fun sectionCard(title: String?, hint: String = "", block: LinearLayout.() -> Unit): LinearLayout {
         val c = card(containerC(), 24, 16).apply {
             layoutParams = lp(marginBottom = 12)
         }
         if (title != null) {
-            c.addView(tv(title, 13f, accentC(), true).apply {
+            c.addView(attachHint(tv(title, 13f, accentC(), true), title, hint).apply {
                 letterSpacing = 0.08f
                 setPadding(0, 0, 0, dp(10))
             })
