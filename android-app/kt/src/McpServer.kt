@@ -95,8 +95,6 @@ class McpServer(
             if (path == "/health") {
                 val body = JSONObject()
                     .put("ok", true)
-                    .put("name", McpProtocol.SERVER_NAME)
-                    .put("version", McpProtocol.SERVER_VERSION)
                     .put("time", System.currentTimeMillis())
                     .toString()
                 return respond(out, 200, "OK", "application/json", body.toByteArray())
@@ -118,6 +116,19 @@ class McpServer(
             }
             noteOk(ip)
 
+            // MCP 协议版本头：只在客户端显式发送时校验，缺省放行（很多客户端 initialize 之后才带）
+            val pv = req.headers["mcp-protocol-version"]?.trim()
+            if (!pv.isNullOrEmpty() && pv !in McpProtocol.SUPPORTED_PROTOCOLS) {
+                return respond(out, 400, "Bad Request", "application/json",
+                    """{"error":"unsupported MCP-Protocol-Version: $pv"}""".toByteArray())
+            }
+
+            // 该服务面向局域网非浏览器客户端；浏览器会带 Origin，一律拒绝（防 DNS rebinding）
+            if (req.headers.containsKey("origin")) {
+                return respond(out, 403, "Forbidden", "application/json",
+                    """{"error":"browser origins are not allowed"}""".toByteArray())
+            }
+
             when {
                 path == "/mcp" && req.method == "POST" -> handleMcpPost(out, req)
                 path == "/mcp" && req.method == "GET" -> respond(out, 405, "Method Not Allowed",
@@ -138,6 +149,18 @@ class McpServer(
     }
 
     private fun handleMcpPost(out: OutputStream, req: Request) {
+        // Streamable HTTP 只接受 JSON 请求体；先按规范校验媒体类型
+        val ct = req.headers["content-type"].orEmpty()
+        if (!ct.startsWith("application/json", ignoreCase = true)) {
+            return respond(out, 415, "Unsupported Media Type", "application/json",
+                """{"error":"Content-Type must be application/json"}""".toByteArray())
+        }
+        val accept = req.headers["accept"]
+        if (accept != null && !accept.contains("application/json") &&
+            !accept.contains("text/event-stream") && !accept.contains("*/*")) {
+            return respond(out, 406, "Not Acceptable", "application/json",
+                """{"error":"Accept must include application/json or text/event-stream"}""".toByteArray())
+        }
         if (req.body.isEmpty()) {
             return respond(out, 400, "Bad Request", "application/json",
                 """{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"empty body"}}""".toByteArray())

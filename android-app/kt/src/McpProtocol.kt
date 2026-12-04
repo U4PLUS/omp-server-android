@@ -12,15 +12,23 @@ object RpcError {
     const val INTERNAL = -32603
 }
 
+/** 协议层错误：直接映射为 JSON-RPC error 响应。 */
+class RpcFault(val code: Int, message: String) : Exception(message)
+
 /**
  * MCP（Model Context Protocol）JSON-RPC 2.0 分发层。
  * 只实现 tools 能力；initialize / ping / tools/list / tools/call，
- * resources 与 prompts 返回空列表以兼容客户端探测。
+ * resources / prompts 返回空列表只是为了兼容乱探测的客户端，不声明对应能力。
  */
 object McpProtocol {
     const val SERVER_NAME = "omp-mcp"
     const val SERVER_VERSION = "1.0.0"
-    private const val FALLBACK_PROTOCOL = "2025-06-18"
+
+    /** 本服务端支持的 MCP 协议版本，从新到旧。 */
+    val SUPPORTED_PROTOCOLS = setOf("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+
+    /** 客户端请求的版本不受支持时，回退到本服务端最新的版本。 */
+    const val LATEST_PROTOCOL = "2025-11-25"
 
     /** initialize 返回的 instructions：让任意标准客户端无需额外文档即可正确使用。 */
     private val INSTRUCTIONS = """
@@ -60,6 +68,9 @@ Guidelines:
                 else -> if (isNotification) null
                 else fail(id, RpcError.METHOD_NOT_FOUND, "unknown method: $method")
             }
+        } catch (e: RpcFault) {
+            if (isNotification) null
+            else fail(id, e.code, e.message ?: "invalid params")
         } catch (t: Throwable) {
             if (isNotification) null
             else fail(id, RpcError.INTERNAL, t.message ?: t.toString())
@@ -68,10 +79,10 @@ Guidelines:
 
     private fun initializeResult(params: JSONObject?): JSONObject {
         val requested = params?.optString("protocolVersion", "")?.trim().orEmpty()
-        val version = requested.ifEmpty { FALLBACK_PROTOCOL }
+        // 受支持就原样返回客户端版本，否则给出服务端最新版本
+        val version = if (requested in SUPPORTED_PROTOCOLS) requested else LATEST_PROTOCOL
         val caps = JSONObject()
             .put("tools", JSONObject().put("listChanged", false))
-            .put("resources", JSONObject().put("subscribe", false).put("listChanged", false))
         return JSONObject()
             .put("protocolVersion", version)
             .put("capabilities", caps)
@@ -81,11 +92,17 @@ Guidelines:
 
     private fun callTool(params: JSONObject, tools: McpTools): JSONObject {
         val name = params.optString("name", "")
-        if (name.isEmpty()) throw IllegalArgumentException("tools/call requires params.name")
-        val args = params.optJSONObject("arguments") ?: JSONObject()
+        if (name.isEmpty()) throw RpcFault(RpcError.INVALID_PARAMS, "tools/call requires params.name")
+        if (!tools.exists(name)) throw RpcFault(RpcError.INVALID_PARAMS, "unknown tool: $name")
+        val raw = params.opt("arguments")
+        if (raw != null && raw !is JSONObject) {
+            throw RpcFault(RpcError.INVALID_PARAMS, "params.arguments must be an object")
+        }
+        val args = raw as? JSONObject ?: JSONObject()
         val text = try {
             tools.call(name, args)
         } catch (e: ToolError) {
+            // 工具执行错误按 MCP 规范仍是 result.isError，不是 JSON-RPC error
             return JSONObject()
                 .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", e.message ?: "tool error")))
                 .put("isError", true)

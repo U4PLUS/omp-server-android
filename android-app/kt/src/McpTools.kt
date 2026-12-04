@@ -54,6 +54,8 @@ class McpTools(private val host: McpHost) {
         defs[name] = Tool(name, desc, schema, dangerous, run)
     }
 
+    fun exists(name: String): Boolean = defs.containsKey(name)
+
     fun list(): JSONArray {
         val arr = JSONArray()
         for (t in defs.values) {
