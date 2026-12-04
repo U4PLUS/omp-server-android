@@ -154,6 +154,8 @@ object UpdateChecker {
             try {
                 var url = info.apkUrl
                 if (useMirror && url.startsWith("https://github.com/")) url = MIRROR + url
+                // 加时间戳绕过加速节点缓存，否则刚发布的版本可能仍下载到旧 APK（sha256 校验会失败）
+                url += (if (url.contains("?")) "&" else "?") + "t=" + System.currentTimeMillis()
                 conn = (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 15000
                     readTimeout = 60000

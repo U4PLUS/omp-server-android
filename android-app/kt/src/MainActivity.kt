@@ -25,6 +25,7 @@ import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ImageView
@@ -143,7 +144,10 @@ class MainActivity : Activity() {
     private var mcpKeyVisible = false
     private val userScrolled = HashMap<TextView, Boolean>()
     private val lastLog = HashMap<TextView, String>()
-    private var prevServerActive = false
+    private val lastLogStamp = HashMap<TextView, Long>()
+    private val pages = arrayOfNulls<View>(4)
+    private var ticking = false
+    private var shownPage = -1
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -161,7 +165,7 @@ class MainActivity : Activity() {
             if (!serverAlive) {
                 sf.delete()
                 try { File(getExternalFilesDir(null), "state.txt").delete() } catch (e: Exception) {}
-                try { File(getExternalFilesDir(null), "server_log.txt").delete() } catch (e: Exception) {}
+                // 保留上次运行的 server_log.txt：冷启动/后台返回时日志不再变空白
             }
         } catch (e: Exception) {}
         try {
@@ -204,7 +208,7 @@ class MainActivity : Activity() {
             android.util.Log.e("omp-ui", "MAIN UI FAILED", t)
             throw t
         }
-        tick()
+        startTicking()
     }
 
     // ---------- 顶部 App Bar ----------
@@ -292,19 +296,26 @@ class MainActivity : Activity() {
     }
 
     private fun showPage(i: Int) {
+        if (i == shownPage) return
+        shownPage = i
         currentPage = i
-        pageBox.removeAllViews()
         val titles = arrayOf(L.t("tab_server"), L.t("tab_config"), L.t("tab_files"), L.t("tab_settings"))
         topTitle.text = titles.getOrElse(i) { "" }
-        val page: View = when (i) {
-            0 -> buildServerPage()
-            1 -> buildConfigPage()
-            2 -> buildFilesPage()
-            else -> buildSettingsPage()
+        val page: View = pages[i] ?: run {
+            val built: View = when (i) {
+                0 -> buildServerPage()
+                1 -> buildConfigPage()
+                2 -> buildFilesPage()
+                else -> buildSettingsPage()
+            }
+            pages[i] = built
+            pageBox.addView(built, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
+            built
         }
-        pageBox.addView(page, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
-        if (i == 0) scrollBottom(serverLogScroll)
+        for (j in pages.indices) pages[j]?.visibility = if (j == i) View.VISIBLE else View.GONE
+        if (i == 0) { pullServerLog(); scrollBottom(serverLogScroll) }
+        if (i == 2) listFiles()
         for ((j, item) in navItems.withIndex()) {
             val on = j == i
             item.third.background = rounded(if (on) secondaryContainer() else Color.TRANSPARENT, 999)
@@ -312,6 +323,11 @@ class MainActivity : Activity() {
             item.second.setTextColor(if (on) onSecondaryContainer() else dimC())
             item.second.typeface = if (on) Typeface.create("sans-serif-medium", Typeface.NORMAL) else Typeface.DEFAULT
         }
+        // 页面过渡：淡入 + 轻微上移，避免生硬切换
+        page.alpha = 0f
+        page.translationY = dp(8).toFloat()
+        page.animate().alpha(1f).translationY(0f).setDuration(180L)
+            .setInterpolator(DecelerateInterpolator()).start()
     }
 
     // ---------- 服务器页 ----------
@@ -703,11 +719,16 @@ class MainActivity : Activity() {
         if (!ff.exists()) {
             // 服务器未运行时显示空日志（只在状态变化时更新一次，避免反复清空抖动）
             if (lastLog[vv] != "") { vv.text = ""; lastLog[vv] = "" }
+            lastLogStamp[vv] = -1L
             return
         }
         try {
             val raf = RandomAccessFile(ff, "r")
             val len = raf.length()
+            // 文件没变就不读、不刷新：900ms 轮询时避免反复解析上百 KB 日志造成卡顿
+            val stamp = len * 1000003L + ff.lastModified()
+            if (lastLogStamp[vv] == stamp && lastLog[vv] != null) { raf.close(); return }
+            lastLogStamp[vv] = stamp
             val skip = if (len > 150000) len - 150000 else 0L
             raf.seek(skip)
             val buf = ByteArray((len - skip).toInt())
@@ -2161,16 +2182,9 @@ class MainActivity : Activity() {
             else -> L.t("state_running")
         }.replace("● ", "")
         topChipDot?.background = rounded(when (state) { 0 -> redC(); 1 -> amberC(); else -> greenC() }, 999)
-        // 服务器从"运行/启动中"转为"已停止"：清空服务器日志（仅 server_log.txt，不动 app 日志）
-        try {
-            if (prevServerActive && state == 0) {
-                try { File(getExternalFilesDir(null), "server_log.txt").delete() } catch (e: Exception) {}
-                lastLog.remove(serverLogView)
-            }
-            prevServerActive = state != 0
-        } catch (e: Exception) {}
+        // 停止时保留上一次运行的日志（不清空），下次启动服务器时才会重新生成，
+        // 避免后台切回时因状态抖动误删日志造成空白。
         if (currentPage == 0) pullServerLog()
-        if (currentPage == 2) listFiles()
     }
 
     private fun fmtUptime(startedAt: Long): String {
@@ -2180,12 +2194,36 @@ class MainActivity : Activity() {
         return String.format("%02d:%02d:%02d", h, m, sec)
     }
 
-    private fun tick() {
-        handler.postDelayed({
+    private val tickRunnable = object : Runnable {
+        override fun run() {
+            if (!ticking) return
             refreshState()
             refreshFrpStatus()
-            tick()
-        }, 900)
+            handler.postDelayed(this, 1000L)
+        }
+    }
+
+    private fun startTicking() {
+        if (ticking) return
+        ticking = true
+        handler.post(tickRunnable)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        startTicking()
+        if (::pageBox.isInitialized) {
+            when (currentPage) {
+                0 -> { refreshState(); pullServerLog() }
+                2 -> listFiles()
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        ticking = false
+        handler.removeCallbacks(tickRunnable)
     }
 
     private fun ftpAddr(): String {
