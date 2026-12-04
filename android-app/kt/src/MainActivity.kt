@@ -6,11 +6,9 @@ import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.Typeface
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -59,63 +57,31 @@ class MainActivity : Activity() {
         private const val ACTION_FRPC_STOP = "com.openmp.app.FRPC_STOP"
     }
 
-    // ---------- 设计令牌（由当前主题提供） ----------
-    private var theme: AppTheme = AppTheme.M3_LIGHT
-    private var palette: ThemePalette = Themes.palette(AppTheme.M3_LIGHT)
-    private var backdrop: GlassBackdropDrawable? = null
-    private val glassPanels = mutableListOf<GlassPane>()
-    private var glassGl: GlassGlRenderer? = null
-    private var glassBg: BitmapDrawable? = null
+    // ---------- Material 3 设计令牌 ----------
+    private fun isDark(): Boolean = when (darkOverride) {
+        "light" -> false
+        "dark" -> true
+        else -> (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
 
-    /** API 33+ 且着色器编译成功才走逐卡片 AGSL；否则用 GLES 离屏烘焙。 */
-    private fun useAgs(): Boolean = GlassShader.available() && GlassShader.probe()
-
-    private fun isDark(): Boolean = theme.dark
-
-    /** 旧代码里偶发的自定义色对，仍按明暗取；主题色请优先用下面的具名函数。 */
     private fun col(l: String, d: String): Int = Color.parseColor(if (isDark()) d else l)
 
-    private fun bgC(): Int = palette.bg
-    private fun surfaceC(): Int = palette.surface
-    private fun containerC(): Int = palette.container
-    private fun containerHighC(): Int = palette.containerHigh
-    private fun textC(): Int = palette.text
-    private fun dimC(): Int = palette.dim
-    private fun accentC(): Int = palette.accent
-    private fun onAccent(): Int = palette.onAccent
-    private fun secondaryContainer(): Int = palette.secondaryContainer
-    private fun onSecondaryContainer(): Int = palette.onSecondaryContainer
-    private fun outlineC(): Int = palette.outline
-    private fun outlineVariant(): Int = palette.outlineVariant
-    private fun redC(): Int = palette.red
-    private fun greenC(): Int = palette.green
-    private fun amberC(): Int = palette.amber
-
-    private fun statusColor(state: Int): Int = when (state) {
-        0 -> redC()
-        1 -> amberC()
-        else -> greenC()
-    }
-
-    /** 状态卡：用边框颜色表达运行/启动/停止，并给背景叠一层很淡的状态色。 */
-    private fun applyStatusCard(state: Int) {
-        if (state == lastStatusState) return
-        lastStatusState = state
-        val c = statusColor(state)
-        val base = containerHighC()
-        val tint = blend(base, c, 0.10f)
-        val border = Color.argb(230, Color.red(c), Color.green(c), Color.blue(c))
-        val bg = statusCardRef?.background
-        if (bg is GlassPane) bg.updateTint(tint, border)
-        else statusCardRef?.background = rounded(tint, 24, 1.5f, border)
-    }
-
-    private fun blend(base: Int, over: Int, ratio: Float): Int {
-        val r = (Color.red(base) * (1f - ratio) + Color.red(over) * ratio).toInt()
-        val g = (Color.green(base) * (1f - ratio) + Color.green(over) * ratio).toInt()
-        val b = (Color.blue(base) * (1f - ratio) + Color.blue(over) * ratio).toInt()
-        return Color.argb(Color.alpha(base), r, g, b)
-    }
+    private fun bgC(): Int = col("#FEF7FF", "#141218")                 // surface
+    private fun surfaceC(): Int = col("#FEF7FF", "#141218")
+    private fun containerC(): Int = col("#F3EDF7", "#211F26")          // surface container
+    private fun containerHighC(): Int = col("#ECE6F0", "#2B2930")      // surface container high
+    private fun textC(): Int = col("#1D1B20", "#E6E0E9")               // on surface
+    private fun dimC(): Int = col("#49454F", "#CAC4D0")                // on surface variant
+    private fun accentC(): Int = col("#6750A4", "#D0BCFF")             // primary
+    private fun onAccent(): Int = col("#FFFFFF", "#381E72")            // on primary
+    private fun secondaryContainer(): Int = col("#E8DEF8", "#4A4458")
+    private fun onSecondaryContainer(): Int = col("#1D192B", "#E8DEF8")
+    private fun outlineC(): Int = col("#79747E", "#938F99")
+    private fun outlineVariant(): Int = col("#CAC4D0", "#49454F")
+    private fun redC(): Int = col("#B3261E", "#F2B8B5")
+    private fun greenC(): Int = col("#146C2E", "#6DD58C")
+    private fun amberC(): Int = col("#8A5100", "#FFB74D")
 
     private val prefs get() = getSharedPreferences("omp", Context.MODE_PRIVATE)
     private lateinit var serverDir: File
@@ -135,8 +101,6 @@ class MainActivity : Activity() {
     private var uptimeText: TextView? = null
     private var gmText: TextView? = null
     private var errText: TextView? = null
-    private var statusCardRef: LinearLayout? = null
-    private var lastStatusState = -1
     private var frpStatusText: TextView? = null
     private var pathText: TextView? = null
     private var fileListBox: LinearLayout? = null
@@ -157,9 +121,6 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (MainActivity.userLang != null) L.lang = MainActivity.userLang!! else L.init(resources.configuration.locale.language)
         darkOverride = prefs.getString("dark_mode", "auto") ?: "auto"
-        theme = AppTheme.from(prefs.getString("app_theme", null))
-            ?: AppTheme.legacy(this, darkOverride)
-        palette = Themes.palette(theme)
         // App 启动：若服务器进程未在运行（心跳过期），清掉旧状态与旧日志；重启服务器后再重新产生
         try {
             val sf = File(filesDir, "state.txt")
@@ -197,13 +158,7 @@ class MainActivity : Activity() {
 
             root = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                if (palette.glass && useAgs()) {
-                    val bd = GlassBackdropDrawable(palette)
-                    backdrop = bd
-                    background = bd
-                } else {
-                    setBackgroundColor(bgC())
-                }
+                setBackgroundColor(bgC())
             }
             root.addView(buildTopBar())
             pageBox = LinearLayout(this).apply {
@@ -213,13 +168,6 @@ class MainActivity : Activity() {
             root.addView(pageBox)
             root.addView(buildBottomNav())
             setContentView(root)
-            if (palette.glass && !useAgs()) {
-                glassGl = GlassGlRenderer.create()
-                glassGl?.let {
-                    it.setDensity(resources.displayMetrics.density)
-                    root.post { startGlLoop() }
-                }
-            }
             showPage(0)
             UpdateChecker.autoCheck(this) { showUpdateSheet(it) }
             maybeShowDisclaimer()
@@ -228,72 +176,6 @@ class MainActivity : Activity() {
             throw t
         }
         tick()
-    }
-
-    /** API 33+：逐 View 着色器，约 16fps 重绘即可。 */
-    private val glassTicker = object : Runnable {
-        override fun run() {
-            if (!palette.glass || !useAgs()) return
-            root.invalidate()
-            glassPanels.removeAll { !it.view.isAttachedToWindow }
-            for (p in glassPanels) (p as? Drawable)?.invalidateSelf()
-            handler.postDelayed(this, 60L)
-        }
-    }
-
-    /** API 26–32：GLES 离屏烘焙，约 10fps，整帧合成后作为根布局背景。 */
-    private val glTicker = object : Runnable {
-        override fun run() {
-            if (!palette.glass) return
-            bakeGlassFrame()
-            handler.postDelayed(this, 100L)
-        }
-    }
-
-    private fun startGlLoop() {
-        handler.removeCallbacks(glTicker)
-        handler.post(glTicker)
-    }
-
-    private fun bakeGlassFrame() {
-        val gl = glassGl ?: return
-        if (root.width <= 0 || root.height <= 0) return
-        glassPanels.removeAll { !it.view.isAttachedToWindow }
-        val bmp = gl.render(root, glassPanels.toList(), palette, gl.timeSeconds()) ?: return
-        val bd = glassBg
-        if (bd == null) {
-            glassBg = BitmapDrawable(resources, bmp).also { root.background = it }
-        } else {
-            bd.bitmap = bmp
-            bd.invalidateSelf()
-            root.invalidate()
-        }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (!palette.glass) return
-        handler.removeCallbacks(glassTicker)
-        handler.removeCallbacks(glTicker)
-        if (useAgs()) {
-            handler.postDelayed(glassTicker, 60L)
-        } else if (glassGl != null) {
-            handler.postDelayed(glTicker, 100L)
-        }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        handler.removeCallbacks(glassTicker)
-        handler.removeCallbacks(glTicker)
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        handler.removeCallbacks(glassTicker)
-        handler.removeCallbacks(glTicker)
-        glassGl?.release()
-        glassGl = null
     }
 
     // ---------- 顶部 App Bar ----------
@@ -393,15 +275,6 @@ class MainActivity : Activity() {
         }
         pageBox.addView(page, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
-        // 页面切换：淡入 + 轻微上移，替代生硬的瞬间替换
-        page.alpha = 0f
-        page.translationY = dp(10).toFloat()
-        page.animate()
-            .alpha(1f)
-            .translationY(0f)
-            .setDuration(200L)
-            .setInterpolator(android.view.animation.DecelerateInterpolator())
-            .start()
         if (i == 0) scrollBottom(serverLogScroll)
         for ((j, item) in navItems.withIndex()) {
             val on = j == i
@@ -430,7 +303,14 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
                 .apply { marginEnd = dp(8) }
         }
-        statusCardRef = statusCard
+        val badge = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { bottomMargin = dp(8) }
+            setImageDrawable(loadIcon("ic_server"))
+            setColorFilter(accentC(), PorterDuff.Mode.SRC_IN)
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            background = rounded(secondaryContainer(), 999)
+        }
+        statusCard.addView(badge)
         stateText = tv("--", 24f, textC(), true).apply {
             isSingleLine = true
             setAutoSizeTextTypeUniformWithConfiguration(16, 24, 1, TypedValue.COMPLEX_UNIT_SP)
@@ -1285,50 +1165,25 @@ class MainActivity : Activity() {
             })
             addView(row)
             addView(divider().apply { setPadding(0, 0, 0, 0); layoutParams = lp(marginTop = 14, marginBottom = 6) })
-            addView(tv(L.t("set_theme"), 13f, dimC(), true))
-            val themeBox = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(0, dp(2), 0, 0)
+            addView(tv(L.t("set_darkmode"), 13f, dimC(), true))
+            val dm = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(6), 0, 0)
             }
-            val all = AppTheme.entries
-            var k = 0
-            while (k < all.size) {
-                val row = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    setPadding(0, dp(4), 0, 0)
-                }
-                for (n in 0 until 2) {
-                    val idx = k + n
-                    if (idx >= all.size) {
-                        row.addView(View(this@MainActivity).apply {
-                            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
-                        })
-                        continue
-                    }
-                    val t = all[idx]
-                    row.addView(chip(L.t(t.labelKey), theme == t) {
-                        prefs.edit()
-                            .putString("app_theme", t.key)
-                            .putString("dark_mode", if (t.dark) "dark" else "light")
-                            .apply()
-                        recreate()
-                    }.apply {
-                        layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
-                            .apply { if (n == 0) marginEnd = dp(8) }
-                    })
-                }
-                themeBox.addView(row)
-                k += 2
+            val modes = listOf(
+                "auto" to L.t("set_dark_auto"),
+                "light" to L.t("set_dark_light"),
+                "dark" to L.t("set_dark_dark")
+            )
+            for ((idx, m) in modes.withIndex()) {
+                dm.addView(chip(m.second, darkOverride == m.first) {
+                    prefs.edit().putString("dark_mode", m.first).apply()
+                    recreate()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { if (idx < 2) marginEnd = dp(8) }
+                })
             }
-            addView(themeBox)
-            addView(tv(
-                when {
-                    GlassShader.available() && GlassShader.probe() -> L.t("theme_shader_ok")
-                    glassGl != null -> L.t("theme_shader_gl")
-                    else -> L.t("theme_shader_legacy")
-                },
-                11f, dimC()
-            ).apply { setPadding(0, dp(8), 0, 0) })
+            addView(dm)
         })
 
         // FTP
@@ -1593,25 +1448,12 @@ class MainActivity : Activity() {
             setOnClickListener { onClick() }
         }
 
-    private fun card(color: Int, radiusDp: Int, paddingDp: Int = 0): LinearLayout {
-        val v = LinearLayout(this).apply {
+    private fun card(color: Int, radiusDp: Int, paddingDp: Int = 0): LinearLayout =
+        LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            background = rounded(color, radiusDp)
             setPadding(dp(paddingDp), dp(paddingDp), dp(paddingDp), dp(paddingDp))
         }
-        if (palette.glass && Color.alpha(color) > 0) {
-            val d: Drawable = when {
-                useAgs() -> GlassPanelDrawable(v, root, radiusDp, color, palette)
-                // GLES 烘焙可用时卡片透明，由离屏背景显示折射；否则退回半透明描边，避免“只剩文字”
-                glassGl != null -> GlassCardDrawable(v, root, radiusDp, color, palette)
-                else -> rounded(color, radiusDp)
-            }
-            if (d is GlassPane) glassPanels.add(d)
-            v.background = d
-        } else {
-            v.background = rounded(color, radiusDp)
-        }
-        return v
-    }
 
     private fun sectionCard(title: String?, block: LinearLayout.() -> Unit): LinearLayout {
         val c = card(containerC(), 24, 16).apply {
@@ -1670,12 +1512,7 @@ class MainActivity : Activity() {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
             setColor(color)
-            // 玻璃主题默认给所有圆角元素加一圈半透明高光描边
-            if (strokeDp > 0f) {
-                setStroke(dp(strokeDp.toInt().coerceAtLeast(1)), strokeColor)
-            } else if (palette.glass && Color.alpha(color) > 0) {
-                setStroke(dp(1), palette.glassStroke())
-            }
+            if (strokeDp > 0f) setStroke(dp(1), strokeColor)
         }
 
     private fun rippleBg(color: Int, content: Drawable, mask: Drawable? = null): RippleDrawable =
@@ -2194,8 +2031,11 @@ class MainActivity : Activity() {
             1 -> L.t("state_starting")
             else -> L.t("state_running")
         }
-        stateText?.setTextColor(statusColor(state))
-        applyStatusCard(state)
+        stateText?.setTextColor(when (state) {
+            0 -> redC()
+            1 -> amberC()
+            else -> greenC()
+        })
         errText?.text = if (err.isNotEmpty()) L.t("state_error") + ": " + err else ""
         errText?.visibility = if (err.isNotEmpty()) View.VISIBLE else View.GONE
         portText?.text = if (port > 0) port.toString() else "—"
@@ -2207,7 +2047,7 @@ class MainActivity : Activity() {
             1 -> L.t("state_starting")
             else -> L.t("state_running")
         }.replace("● ", "")
-        topChipDot?.background = rounded(statusColor(state), 999)
+        topChipDot?.background = rounded(when (state) { 0 -> redC(); 1 -> amberC(); else -> greenC() }, 999)
         // 服务器从"运行/启动中"转为"已停止"：清空服务器日志（仅 server_log.txt，不动 app 日志）
         try {
             if (prevServerActive && state == 0) {
