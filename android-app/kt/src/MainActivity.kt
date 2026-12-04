@@ -622,7 +622,9 @@ class MainActivity : Activity() {
             .setView(scroll)
             .setPositiveButton(L.t("copy")) { _, _ -> copyText(code) }
             .setNeutralButton(L.t("save")) { _, _ ->
-                val out = File(src.parentFile, src.nameWithoutExtension + ".pwn")
+                // 不覆盖原始源码：同名 .pwn 已存在时改存 <name>.decompiled.pwn
+                var out = File(src.parentFile, src.nameWithoutExtension + ".pwn")
+                if (out.exists()) out = File(src.parentFile, src.nameWithoutExtension + ".decompiled.pwn")
                 try {
                     out.writeText(code)
                     android.widget.Toast.makeText(this, L.t("decompile_saved") + " " + out.name,
