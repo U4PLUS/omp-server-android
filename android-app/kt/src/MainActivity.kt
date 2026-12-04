@@ -1263,6 +1263,10 @@ class MainActivity : Activity() {
                 k += 2
             }
             addView(themeBox)
+            addView(tv(
+                if (GlassShader.probe()) L.t("theme_shader_ok") else L.t("theme_shader_legacy"),
+                11f, dimC()
+            ).apply { setPadding(0, dp(8), 0, 0) })
         })
 
         // FTP

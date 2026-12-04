@@ -243,7 +243,21 @@ half4 main(float2 fragCoord) {
 
     fun available(): Boolean = Build.VERSION.SDK_INT >= 33
 
-    fun shader(program: String): RuntimeShader? = try {
+    private var probeResult: Boolean? = null
+
+    /** 编译一次真实卡片着色器：设置页据此显示本机是否真的走 AGSL。 */
+    fun probe(): Boolean {
+        probeResult?.let { return it }
+        val ok = try {
+            if (available()) { RuntimeShader(panelProgram()); true } else false
+        } catch (t: Throwable) {
+            false
+        }
+        probeResult = ok
+        return ok
+    }
+
+    fun shader(program: String): Shader? = try {
         if (available()) RuntimeShader(program) else null
     } catch (t: Throwable) {
         null
@@ -256,14 +270,15 @@ private fun colorB(c: Int): Float = Color.blue(c) / 255f
 private fun colorA(c: Int): Float = Color.alpha(c) / 255f
 
 /** 玻璃场景的公共 uniform：尺寸、时间、底色与三个光斑。 */
-private fun RuntimeShader.setSceneUniforms(palette: ThemePalette, w: Int, h: Int, t: Float) {
-    setFloatUniform("uSize", w.toFloat(), h.toFloat())
-    setFloatUniform("uTime", t)
-    setFloatUniform("uTop", colorR(palette.gradientTop), colorG(palette.gradientTop), colorB(palette.gradientTop), colorA(palette.gradientTop))
-    setFloatUniform("uBottom", colorR(palette.gradientBottom), colorG(palette.gradientBottom), colorB(palette.gradientBottom), colorA(palette.gradientBottom))
-    setFloatUniform("uBlobA", colorR(palette.blobA), colorG(palette.blobA), colorB(palette.blobA), colorA(palette.blobA))
-    setFloatUniform("uBlobB", colorR(palette.blobB), colorG(palette.blobB), colorB(palette.blobB), colorA(palette.blobB))
-    setFloatUniform("uBlobC", colorR(palette.blobC), colorG(palette.blobC), colorB(palette.blobC), colorA(palette.blobC))
+private fun Shader.setSceneUniforms(palette: ThemePalette, w: Int, h: Int, t: Float) {
+    val rs = this as RuntimeShader
+    rs.setFloatUniform("uSize", w.toFloat(), h.toFloat())
+    rs.setFloatUniform("uTime", t)
+    rs.setFloatUniform("uTop", colorR(palette.gradientTop), colorG(palette.gradientTop), colorB(palette.gradientTop), colorA(palette.gradientTop))
+    rs.setFloatUniform("uBottom", colorR(palette.gradientBottom), colorG(palette.gradientBottom), colorB(palette.gradientBottom), colorA(palette.gradientBottom))
+    rs.setFloatUniform("uBlobA", colorR(palette.blobA), colorG(palette.blobA), colorB(palette.blobA), colorA(palette.blobA))
+    rs.setFloatUniform("uBlobB", colorR(palette.blobB), colorG(palette.blobB), colorB(palette.blobB), colorA(palette.blobB))
+    rs.setFloatUniform("uBlobC", colorR(palette.blobC), colorG(palette.blobC), colorB(palette.blobC), colorA(palette.blobC))
 }
 
 /** 玻璃主题的整屏背景。API 33+ 用 AGSL，低版本退回 Canvas 渐变。 */
