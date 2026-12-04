@@ -170,6 +170,36 @@ jobs:
             done
           fi
 
+      - name: 打包统一资源包 (manifest + catalog)
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          python3 build/package-plugins.py components-bundle packages "$GITHUB_SHA"
+
+      - name: 上传统一资源包
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-packages
+          path: packages/**
+          retention-days: 7
+
+      - name: 发布资源市场包 (components + plugins)
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: packages
+          name: Resource Packages (components + plugins)
+          prerelease: true
+          make_latest: false
+          body: |
+            统一格式的组件 / 插件资源包，配套 `catalog.json` 索引（供资源市场使用）。
+            - `components/` — open.mp 原生组件，安装到 `server/components/`
+            - `plugins/` — 传统 SA-MP 插件，安装到 `server/plugins/` 并写入 `pawn.legacy_plugins`
+            每个 zip 内含 `manifest.json` 与二进制；`catalog.json` 列出 id / kind / version / sha256。
+          files: |
+            packages/catalog.json
+            packages/components/*.zip
+            packages/plugins/*.zip
+
       - name: 上传核心 bundle
         uses: actions/upload-artifact@v4
         with:

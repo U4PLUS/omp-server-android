@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "core": "1.6.7",
+  "abi": "arm64-v8a",
+  "packages": [
+    {
+      "id": "sscanf",
+      "name": "sscanf",
+      "version": "2.15.1",
+      "kind": "component",
+      "binary": "sscanf.so",
+      "description": "String scanning / formatting component for Pawn.",
+      "author": "Y-Less",
+      "license": "MIT",
+      "homepage": "https://github.com/Y-Less/sscanf",
+      "requires": []
+    },
+    {
+      "id": "streamer",
+      "name": "open.mp Streamer",
+      "version": "0.0.1",
+      "kind": "component",
+      "binary": "streamer.so",
+      "description": "High-performance object/area streamer for open.mp.",
+      "author": "open.mp team",
+      "license": "MPL-2.0",
+      "homepage": "https://github.com/openmultiplayer/streamer",
+      "requires": []
+    },
+    {
+      "id": "sampvoice",
+      "name": "SampVoice",
+      "version": "0.0.1",
+      "kind": "component",
+      "binary": "sampvoice.so",
+      "description": "Voice communication component (open.mp port).",
+      "author": "SampVoice contributors",
+      "license": "MIT",
+      "homepage": "https://github.com/AmyrAhmady/sampvoice",
+      "requires": []
+    },
+    {
+      "id": "filemanager",
+      "name": "FileManager",
+      "version": "1.0.0",
+      "kind": "plugin",
+      "binary": "filemanager.so",
+      "description": "In-game file manager (SA-MP plugin).",
+      "author": "Southclaws",
+      "license": "MIT",
+      "homepage": "https://github.com/Southclaws/filemanager",
+      "requires": ["libc++_shared.so"]
+    },
+    {
+      "id": "mapandreas",
+      "name": "MapAndreas",
+      "version": "1.0.0",
+      "kind": "plugin",
+      "binary": "mapandreas.so",
+      "description": "Ground height lookup plugin (SA-MP plugin).",
+      "author": "MapAndreas contributors",
+      "license": "MIT",
+      "homepage": "https://github.com/philip1337/samp-plugin-mapandreas",
+      "requires": ["libc++_shared.so"]
+    },
+    {
+      "id": "pawn-requests",
+      "name": "pawn-requests",
+      "version": "1.0.0",
+      "kind": "plugin",
+      "binary": "requests.so",
+      "description": "HTTP/HTTPS requests for Pawn (SA-MP plugin).",
+      "author": "Southclaws",
+      "license": "MIT",
+      "homepage": "https://github.com/Southclaws/pawn-requests",
+      "requires": ["libcpprest.so", "libc++_shared.so"]
+    }
+  ]
+}

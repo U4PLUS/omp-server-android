@@ -149,3 +149,48 @@ App 内置 MCP（Model Context Protocol）服务端，局域网内的 AI 客户�
 - 设置页「版本更新」卡片可手动检查；启动时每 24 小时静默检查一次。
 - 正式发布：`Actions → release → Run workflow`，填入日历版本 tag（如 `v2026.12.3`）；会全量构建 native 并发布为非预发布 Release，`make_latest: true`。
 - 常规 push 仍更新 `pre-release` / `pre-release-dev` 预发布。
+
+## 资源包格式（面向资源市场）
+
+CI 在构建 native 后会额外产出统一格式的资源包，并发布到滚动 tag `packages`：
+
+```
+packages/
+  catalog.json                  # 市场索引
+  components/<id>-<version>.zip # open.mp 原生组件
+  plugins/<id>-<version>.zip    # 传统 SA-MP 插件
+```
+
+区分方式：`kind` 字段为 `component` 或 `plugin`，安装目录分别为
+`server/components/` 与 `server/plugins/`（后者还需写入 `pawn.legacy_plugins`）。
+
+每个 zip 内固定包含：
+
+```
+manifest.json   # id/name/version/kind/abi/installTo/requires/sha256/...
+<binary>.so     # 二进制本体
+```
+
+`catalog.json` 结构：
+
+```json
+{
+  "schema": 1,
+  "generatedAt": "2026-12-04T00:00:00Z",
+  "coreVersion": "1.6.7",
+  "abi": "arm64-v8a",
+  "commit": "<git sha>",
+  "count": 6,
+  "packages": [
+    {
+      "id": "streamer", "kind": "component", "version": "0.0.1",
+      "binary": "streamer.so", "installTo": "components",
+      "requires": [], "sha256": "<zip sha256>", "size": 123,
+      "file": "components/streamer-0.0.1.zip"
+    }
+  ]
+}
+```
+
+元数据来源：`build/packages.json`；打包脚本：`build/package-plugins.py`。
+后续资源市场可直接读取 `catalog.json`，按 `kind` 分类展示、校验 `sha256` 后安装。
