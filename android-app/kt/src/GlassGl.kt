@@ -122,7 +122,7 @@ void main() {
     vec2 inner = max(hs - vec2(1.0, 1.0), vec2(0.0, 0.0));
     vec2 p = vLocal - hs;
     float sd = sdRoundBox(p, inner, uParams.x);
-    if (sd > 1.5) discard;
+    if (sd > 1.0) discard;
 
     float e = 1.0;
     float dx = sdRoundBox(p + vec2(e, 0.0), inner, uParams.x) - sdRoundBox(p - vec2(e, 0.0), inner, uParams.x);
@@ -149,7 +149,9 @@ void main() {
     float sheen = pow(max(0.0, 1.0 - abs(q.x + q.y * 0.7 - 0.9)), 16.0);
     c += vec3(0.09, 0.10, 0.13) * sheen;
 
-    gl_FragColor = vec4(c, 1.0);
+    // 半分辨率下边缘会锯齿，用 SDF 距离做 1px 抗锯齿
+    float alpha = 1.0 - smoothstep(-1.0, 1.0, sd);
+    gl_FragColor = vec4(c, alpha);
 }
 """
     }
@@ -326,6 +328,9 @@ void main() {
 
         drawQuad(sceneProg, palette, rw, rh, time, 0f, 0f, rw.toFloat(), rh.toFloat())
 
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+
         val loc = IntArray(2)
         val rootLoc = IntArray(2)
         root.getLocationOnScreen(rootLoc)
@@ -344,6 +349,7 @@ void main() {
             )
         }
 
+        GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glFinish()
         val buf = pixels ?: return null
         buf.rewind()

@@ -1599,10 +1599,11 @@ class MainActivity : Activity() {
             setPadding(dp(paddingDp), dp(paddingDp), dp(paddingDp), dp(paddingDp))
         }
         if (palette.glass && Color.alpha(color) > 0) {
-            val d: Drawable = if (useAgs()) {
-                GlassPanelDrawable(v, root, radiusDp, color, palette)
-            } else {
-                GlassCardDrawable(v, root, radiusDp, color, palette)
+            val d: Drawable = when {
+                useAgs() -> GlassPanelDrawable(v, root, radiusDp, color, palette)
+                // GLES 烘焙可用时卡片透明，由离屏背景显示折射；否则退回半透明描边，避免“只剩文字”
+                glassGl != null -> GlassCardDrawable(v, root, radiusDp, color, palette)
+                else -> rounded(color, radiusDp)
             }
             if (d is GlassPane) glassPanels.add(d)
             v.background = d
