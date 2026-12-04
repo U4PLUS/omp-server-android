@@ -304,7 +304,7 @@ class MainActivity : Activity() {
                 .apply { marginEnd = dp(8) }
         }
         val badge = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginBottom = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { bottomMargin = dp(8) }
             setImageDrawable(loadIcon("ic_server"))
             setColorFilter(accentC(), PorterDuff.Mode.SRC_IN)
             setPadding(dp(7), dp(7), dp(7), dp(7))
@@ -338,7 +338,7 @@ class MainActivity : Activity() {
         val (pc, pv) = statCard(L.t("state_port")); portText = pv
         val (uc, uv) = statCard(L.t("state_uptime")); uptimeText = uv
         pc.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            .apply { marginBottom = dp(8) }
+            .apply { bottomMargin = dp(8) }
         uc.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         metricsCol.addView(pc)
         metricsCol.addView(uc)
