@@ -145,6 +145,10 @@ class MainActivity : Activity() {
     private val userScrolled = HashMap<TextView, Boolean>()
     private val lastLog = HashMap<TextView, String>()
     private val lastLogStamp = HashMap<TextView, Long>()
+    private val lastLogPath = HashMap<TextView, String>()
+    private var logCfgEnable = true
+    private var logCfgFile = "log.txt"
+    private var logCfgStamp = -1L
     private val pages = arrayOfNulls<View>(4)
     private var ticking = false
     private var shownPage = -1
@@ -687,7 +691,47 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun pullServerLog() { pullInto(serverLogView, serverLogFile) }
+    private fun pullServerLog() { pullInto(serverLogView, activeLogFile()) }
+
+    /**
+     * 服务器运行时会自己写 server/<logging.file>（默认 log.txt），这才是真正的服务器日志；
+     * 服务的 stdout 捕获（server_log.txt）只在日志关闭或文件尚未生成时兜底。
+     */
+    private fun activeLogFile(): File {
+        val fallback = serverLogFile ?: File(serverDir, "log.txt")
+        return try {
+            val cfg = File(serverDir, "config.json")
+            val stamp = if (cfg.exists()) cfg.lastModified() * 1000003L + cfg.length() else -1L
+            if (stamp != logCfgStamp) {
+                logCfgStamp = stamp
+                if (cfg.exists()) {
+                    val o = JSONObject(cfg.readText())
+                    val lg = o.optJSONObject("logging")
+                    logCfgEnable = lg?.optBoolean("enable", true) ?: true
+                    val name = lg?.optString("file", "log.txt").orEmpty().trim()
+                    logCfgFile = if (name.isEmpty()) "log.txt" else name
+                } else {
+                    logCfgEnable = true
+                    logCfgFile = "log.txt"
+                }
+            }
+            if (!logCfgEnable) return fallback
+            val f = File(serverDir, logCfgFile)
+            if (f.exists() && f.length() > 0L) f else fallback
+        } catch (t: Throwable) {
+            fallback
+        }
+    }
+
+    /** 自适应解码：优先 UTF-8，坏字符过多时按 GBK（旧脚本常见）。 */
+    private fun decodeLog(buf: ByteArray, skip: Long): String {
+        val utf = String(buf, Charsets.UTF_8)
+        var bad = 0
+        for (ch in utf) if (ch == '\uFFFD') bad++
+        val text = if (bad > 2 && bad * 20 > utf.length) String(buf, Charset.forName("GBK")) else utf
+        // 从文件中间开始读时，首字符可能是被截断的多字节字符
+        return if (skip > 0) text.trimStart('\uFFFD') else text
+    }
 
     private fun attachAutoFollow(sc: ScrollView, tv: TextView) {
         // 只有真实手势让视口离开底部时，才标记"用户上滑固定"；程序自动滚到底会清除该标记
@@ -714,6 +758,14 @@ class MainActivity : Activity() {
         try {
             if (vv.selectionStart >= 0 && vv.selectionEnd > vv.selectionStart) return
         } catch (e: Exception) {}
+        // 换了一个日志文件（启动/停止、配置切换）时清掉旧内容与缓存
+        val path = ff.absolutePath
+        if (lastLogPath[vv] != path) {
+            lastLogPath[vv] = path
+            lastLog.remove(vv)
+            lastLogStamp[vv] = -1L
+            if (vv.text.isNotEmpty()) vv.text = ""
+        }
         // 用户真手上滑离开底部 → 固定住不刷新；从未滚动或已在底部 → 每次刷新并自动滚到底（显示最新）
         if (userScrolled[vv] == true) return
         if (!ff.exists()) {
@@ -729,13 +781,12 @@ class MainActivity : Activity() {
             val stamp = len * 1000003L + ff.lastModified()
             if (lastLogStamp[vv] == stamp && lastLog[vv] != null) { raf.close(); return }
             lastLogStamp[vv] = stamp
-            val skip = if (len > 150000) len - 150000 else 0L
+            val skip = if (len > 200000) len - 200000 else 0L
             raf.seek(skip)
             val buf = ByteArray((len - skip).toInt())
             raf.readFully(buf)
             raf.close()
-            // 服务器日志固定按 GBK 解码（中文旧脚本输出），避免乱码
-            val text = String(buf, Charset.forName("GBK"))
+            val text = decodeLog(buf, skip)
             // 内容无变化：不刷新、不滚动（消除上下拉扯）
             if (lastLog[vv] == text) return
             lastLog[vv] = text
