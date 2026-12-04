@@ -185,6 +185,37 @@ class McpTools(private val host: McpHost) {
                 .toString(2)
         }
 
+        tool("fs_download",
+            "Read any file inside the server root as base64 chunks (including binaries such as .amx). " +
+                "Use offset/nextOffset to page through large files.",
+            schema(mapOf(
+                "path" to prop("string", "File path relative to server root."),
+                "offset" to prop("integer", "Byte offset. Default 0."),
+                "length" to prop("integer", "Bytes to read. Default 524288, max 1048576.")
+            ), listOf("path"))) { a ->
+            val f = resolve(a.optString("path", ""))
+            if (!f.exists()) throw ToolError("File not found: ${rel(f)}")
+            if (!f.isFile) throw ToolError("Not a file: ${rel(f)} (use fs_list)")
+            val total = f.length()
+            val offset = a.optLong("offset", 0L).coerceIn(0L, total)
+            val want = a.optInt("length", 524288).coerceIn(1, 1048576).toLong()
+            val n = minOf(want, total - offset).toInt()
+            val buf = ByteArray(n)
+            RandomAccessFile(f, "r").use { raf ->
+                raf.seek(offset)
+                raf.readFully(buf, 0, n)
+            }
+            JSONObject()
+                .put("path", rel(f))
+                .put("size", total)
+                .put("offset", offset)
+                .put("length", n)
+                .put("nextOffset", offset + n)
+                .put("done", offset + n >= total)
+                .put("base64", Base64.encodeToString(buf, Base64.NO_WRAP))
+                .toString(2)
+        }
+
         tool("fs_stat",
             "Stat a file or directory inside the server root: existence, type, size, mtime, " +
                 "and ELF architecture for .so files.",
