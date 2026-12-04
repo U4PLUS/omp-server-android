@@ -492,6 +492,5 @@ void main() {
         eglContext = EGL14.EGL_NO_CONTEXT
         eglSurface = EGL14.EGL_NO_SURFACE
         pixels = null
-        frame = null
     }
 }
