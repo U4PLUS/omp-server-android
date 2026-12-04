@@ -61,6 +61,7 @@ class MainActivity : Activity() {
     private var theme: AppTheme = AppTheme.M3_LIGHT
     private var palette: ThemePalette = Themes.palette(AppTheme.M3_LIGHT)
     private var backdrop: GlassBackdropDrawable? = null
+    private val glassPanels = mutableListOf<View>()
 
     private fun isDark(): Boolean = theme.dark
 
@@ -213,14 +214,28 @@ class MainActivity : Activity() {
         tick()
     }
 
+    /** 玻璃主题下按约 16fps 重绘，驱动背景光斑与卡片折射；普通主题不跑。 */
+    private val glassTicker = object : Runnable {
+        override fun run() {
+            if (!palette.glass) return
+            root.invalidate()
+            glassPanels.removeAll { !it.isAttachedToWindow }
+            for (v in glassPanels) v.invalidate()
+            handler.postDelayed(this, 60L)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
-        backdrop?.start()
+        if (palette.glass) {
+            handler.removeCallbacks(glassTicker)
+            handler.postDelayed(glassTicker, 60L)
+        }
     }
 
     override fun onPause() {
         super.onPause()
-        backdrop?.stop()
+        handler.removeCallbacks(glassTicker)
     }
 
     // ---------- 顶部 App Bar ----------
@@ -1512,12 +1527,19 @@ class MainActivity : Activity() {
             setOnClickListener { onClick() }
         }
 
-    private fun card(color: Int, radiusDp: Int, paddingDp: Int = 0): LinearLayout =
-        LinearLayout(this).apply {
+    private fun card(color: Int, radiusDp: Int, paddingDp: Int = 0): LinearLayout {
+        val v = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(color, radiusDp)
             setPadding(dp(paddingDp), dp(paddingDp), dp(paddingDp), dp(paddingDp))
         }
+        v.background = if (palette.glass && Color.alpha(color) > 0) {
+            glassPanels.add(v)
+            GlassPanelDrawable(v, root, radiusDp, color, palette)
+        } else {
+            rounded(color, radiusDp)
+        }
+        return v
+    }
 
     private fun sectionCard(title: String?, block: LinearLayout.() -> Unit): LinearLayout {
         val c = card(containerC(), 24, 16).apply {

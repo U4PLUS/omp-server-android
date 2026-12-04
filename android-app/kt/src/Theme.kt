@@ -1,6 +1,5 @@
 package com.openmp.app
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
@@ -8,15 +7,16 @@ import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RadialGradient
 import android.graphics.Rect
+import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.SystemClock
-import android.view.animation.LinearInterpolator
-import kotlin.math.cos
-import kotlin.math.sin
+import android.view.View
 
 /**
  * 主题注册表。新增主题只需在此追加枚举与调色板，UI 层统一从 [ThemePalette] 取色。
@@ -106,29 +106,28 @@ object Themes {
         blobA = Color.TRANSPARENT, blobB = Color.TRANSPARENT, blobC = Color.TRANSPARENT
     )
 
-    // 玻璃卡片 = 半透明白（浅色）/ 半透明白（深色背景上提亮），描边为白色高光。
     private val GLASS_LIGHT = ThemePalette(
-        bg = c("#EEF3FF"), surface = c("#B3FFFFFF"), container = c("#A6FFFFFF"),
-        containerHigh = c("#CCFFFFFF"), text = c("#101A2E"), dim = c("#4B5A75"),
+        bg = c("#EEF3FF"), surface = c("#B8FFFFFF"), container = c("#B8FFFFFF"),
+        containerHigh = c("#D9FFFFFF"), text = c("#101A2E"), dim = c("#42536F"),
         accent = c("#2F6BFF"), onAccent = c("#FFFFFF"),
-        secondaryContainer = c("#332F6BFF"), onSecondaryContainer = c("#123A8C"),
+        secondaryContainer = c("#3D2F6BFF"), onSecondaryContainer = c("#123A8C"),
         outline = c("#66809FCC"), outlineVariant = c("#4D809FCC"),
         red = c("#C62828"), green = c("#1B7F3B"), amber = c("#8A5100"),
-        glass = true, border = c("#66FFFFFF"),
-        gradientTop = c("#F2F7FF"), gradientBottom = c("#FBF1FF"),
-        blobA = c("#4D5B9BFF"), blobB = c("#3DD9A7F5"), blobC = c("#339E7BFF")
+        glass = true, border = c("#80FFFFFF"),
+        gradientTop = c("#F4F8FF"), gradientBottom = c("#FBF0FF"),
+        blobA = c("#665B9BFF"), blobB = c("#4DD9A7F5"), blobC = c("#3D9E7BFF")
     )
 
     private val GLASS_DARK = ThemePalette(
-        bg = c("#0A0F1C"), surface = c("#1FFFFFFF"), container = c("#1AFFFFFF"),
-        containerHigh = c("#2EFFFFFF"), text = c("#F2F5FF"), dim = c("#B9C4DB"),
+        bg = c("#070B16"), surface = c("#29FFFFFF"), container = c("#29FFFFFF"),
+        containerHigh = c("#3DFFFFFF"), text = c("#F2F5FF"), dim = c("#BCC8DF"),
         accent = c("#7FB0FF"), onAccent = c("#08122A"),
-        secondaryContainer = c("#337FB0FF"), onSecondaryContainer = c("#DCE9FF"),
+        secondaryContainer = c("#3D7FB0FF"), onSecondaryContainer = c("#DCE9FF"),
         outline = c("#5CFFFFFF"), outlineVariant = c("#3DFFFFFF"),
         red = c("#FF9A94"), green = c("#79E0A6"), amber = c("#FFC46B"),
-        glass = true, border = c("#33FFFFFF"),
-        gradientTop = c("#0B1226"), gradientBottom = c("#160F2B"),
-        blobA = c("#4D2F63FF"), blobB = c("#3D8B3DFF"), blobC = c("#2E00A6A6")
+        glass = true, border = c("#59FFFFFF"),
+        gradientTop = c("#090F20"), gradientBottom = c("#1A1033"),
+        blobA = c("#66305EFF"), blobB = c("#524D6BFF"), blobC = c("#3D00B3B3")
     )
 
     fun palette(theme: AppTheme): ThemePalette = when (theme) {
@@ -140,52 +139,276 @@ object Themes {
 }
 
 /**
- * 玻璃主题的背景：线性渐变 + 三个缓慢漂移的径向光斑。
+ * 玻璃主题共用的 AGSL 场景代码。
  *
- * 只做静态渐变也能看，但缓慢流动的光斑是“液态”观感的主要来源。
- * 帧率限制在约 25fps，避免低端机整屏重绘带来的耗电。
+ * 背景与卡片引用同一段函数，卡片才能精确采样“自己下面那一片背景”，
+ * 折射出来的图案与背景完全对齐，而不是各画各的。
  */
-class GlassBackdropDrawable(
-    private val palette: ThemePalette,
-    private val animated: Boolean = true
-) : Drawable() {
+internal object GlassShader {
+    const val SCENE: String = """
+uniform float2 uSize;
+uniform float uTime;
+uniform float4 uTop;
+uniform float4 uBottom;
+uniform float4 uBlobA;
+uniform float4 uBlobB;
+uniform float4 uBlobC;
+
+float3 liquidScene(float2 p) {
+    float2 sz = max(uSize, float2(1.0, 1.0));
+    float2 uv = p / sz;
+    float3 col = mix(uTop.rgb, uBottom.rgb, smoothstep(0.0, 1.0, uv.y));
+    float t = uTime;
+    float2 c1 = sz * float2(0.20 + 0.10 * sin(t * 0.21), 0.24 + 0.08 * cos(t * 0.17));
+    float2 c2 = sz * float2(0.82 + 0.08 * cos(t * 0.15), 0.44 + 0.10 * sin(t * 0.19));
+    float2 c3 = sz * float2(0.46 + 0.12 * sin(t * 0.13 + 2.0), 0.88 + 0.06 * cos(t * 0.23));
+    col += uBlobA.rgb * (uBlobA.a * (1.0 - smoothstep(0.0, sz.x * 0.75, length(p - c1))));
+    col += uBlobB.rgb * (uBlobB.a * (1.0 - smoothstep(0.0, sz.x * 0.65, length(p - c2))));
+    col += uBlobC.rgb * (uBlobC.a * (1.0 - smoothstep(0.0, sz.x * 0.80, length(p - c3))));
+
+    float w = sin(p.x * 0.011 + t * 0.32 + sin(p.y * 0.009 - t * 0.24) * 1.8)
+            + sin(p.y * 0.014 - t * 0.27 + sin(p.x * 0.008 + t * 0.30) * 1.6);
+    float caustic = pow(max(0.0, 0.5 + 0.22 * w), 7.0);
+    col += float3(0.10, 0.12, 0.17) * caustic * uTop.a;
+    return col;
+}
+"""
+
+    private const val BACKDROP_MAIN = """
+half4 main(float2 fragCoord) {
+    float3 c = liquidScene(fragCoord);
+    return half4(c.x, c.y, c.z, 1.0);
+}
+"""
+
+    private const val PANEL_MAIN = """
+uniform float2 uOrigin;
+uniform float2 uPanel;
+uniform float uRadius;
+uniform float uRim;
+uniform float uRefract;
+uniform float uBlur;
+uniform float4 uTint;
+uniform float3 uEdge;
+
+float sdRoundBox(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + float2(r, r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0, 0.0))) - r;
+}
+
+half4 main(float2 fragCoord) {
+    float2 hs = max(uPanel * 0.5, float2(1.0, 1.0));
+    float2 inner = max(hs - float2(1.0, 1.0), float2(0.0, 0.0));
+    float2 p = fragCoord - hs;
+    float sd = sdRoundBox(p, inner, uRadius);
+    if (sd > 1.5) {
+        return half4(0.0, 0.0, 0.0, 0.0);
+    }
+
+    float e = 1.0;
+    float dx = sdRoundBox(p + float2(e, 0.0), inner, uRadius) - sdRoundBox(p - float2(e, 0.0), inner, uRadius);
+    float dy = sdRoundBox(p + float2(0.0, e), inner, uRadius) - sdRoundBox(p - float2(0.0, e), inner, uRadius);
+    float2 n = normalize(float2(dx, dy) + float2(0.0001, 0.0001));
+
+    float depth = max(0.0, -sd);
+    float rim = 1.0 - smoothstep(0.0, uRim, depth);
+    float2 baseP = uOrigin + fragCoord;
+    float2 off = n * (uRefract * rim);
+
+    // 磨砂：五个采样点，卡片越大越柔
+    float3 c = liquidScene(baseP + off) * 0.40;
+    c += liquidScene(baseP + off + float2(uBlur, 0.0)) * 0.15;
+    c += liquidScene(baseP + off - float2(uBlur, 0.0)) * 0.15;
+    c += liquidScene(baseP + off + float2(0.0, uBlur)) * 0.15;
+    c += liquidScene(baseP + off - float2(0.0, uBlur)) * 0.15;
+
+    c = mix(c, uTint.rgb, uTint.a);
+
+    // 朝向光源的边会亮起来，形成真实玻璃的高光边
+    float spec = pow(max(0.0, dot(n, normalize(float2(-0.55, -0.83)))), 2.5) * rim;
+    c += uEdge * spec * 0.55;
+
+    // 一道很淡的斜向反光
+    float2 q = fragCoord / hs;
+    float sheen = pow(max(0.0, 1.0 - abs(q.x + q.y * 0.7 - 0.9)), 16.0);
+    c += float3(0.09, 0.10, 0.13) * sheen;
+
+    return half4(c.x, c.y, c.z, 1.0);
+}
+"""
+
+    fun backdropProgram(): String = SCENE + BACKDROP_MAIN
+
+    fun panelProgram(): String = SCENE + PANEL_MAIN
+
+    fun available(): Boolean = Build.VERSION.SDK_INT >= 33
+
+    fun shader(program: String): RuntimeShader? = try {
+        if (available()) RuntimeShader(program) else null
+    } catch (t: Throwable) {
+        null
+    }
+}
+
+private fun colorR(c: Int): Float = Color.red(c) / 255f
+private fun colorG(c: Int): Float = Color.green(c) / 255f
+private fun colorB(c: Int): Float = Color.blue(c) / 255f
+private fun colorA(c: Int): Float = Color.alpha(c) / 255f
+
+/** 玻璃场景的公共 uniform：尺寸、时间、底色与三个光斑。 */
+private fun RuntimeShader.setSceneUniforms(palette: ThemePalette, w: Int, h: Int, t: Float) {
+    setFloatUniform("uSize", w.toFloat(), h.toFloat())
+    setFloatUniform("uTime", t)
+    setFloatUniform("uTop", colorR(palette.gradientTop), colorG(palette.gradientTop), colorB(palette.gradientTop), colorA(palette.gradientTop))
+    setFloatUniform("uBottom", colorR(palette.gradientBottom), colorG(palette.gradientBottom), colorB(palette.gradientBottom), colorA(palette.gradientBottom))
+    setFloatUniform("uBlobA", colorR(palette.blobA), colorG(palette.blobA), colorB(palette.blobA), colorA(palette.blobA))
+    setFloatUniform("uBlobB", colorR(palette.blobB), colorG(palette.blobB), colorB(palette.blobB), colorA(palette.blobB))
+    setFloatUniform("uBlobC", colorR(palette.blobC), colorG(palette.blobC), colorB(palette.blobC), colorA(palette.blobC))
+}
+
+/** 玻璃主题的整屏背景。API 33+ 用 AGSL，低版本退回 Canvas 渐变。 */
+class GlassBackdropDrawable(private val palette: ThemePalette) : Drawable() {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var base: LinearGradient? = null
-    private var phase = 0f
-    private var lastFrame = 0L
-    private var animator: ValueAnimator? = null
+    private val shader = GlassShader.shader(GlassShader.backdropProgram())
+    private var legacyGradient: LinearGradient? = null
+    private val legacyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var legacyBlobPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     override fun onBoundsChange(bounds: Rect) {
-        base = LinearGradient(
-            bounds.left.toFloat(), bounds.top.toFloat(),
-            bounds.right.toFloat(), bounds.bottom.toFloat(),
-            palette.gradientTop, palette.gradientBottom, Shader.TileMode.CLAMP
-        )
+        if (shader == null) {
+            legacyGradient = LinearGradient(
+                bounds.left.toFloat(), bounds.top.toFloat(),
+                bounds.right.toFloat(), bounds.bottom.toFloat(),
+                palette.gradientTop, palette.gradientBottom, Shader.TileMode.CLAMP
+            )
+        }
     }
+
+    private fun timeSeconds(): Float = SystemClock.uptimeMillis() / 1000f
 
     override fun draw(canvas: Canvas) {
         val b = bounds
         if (b.isEmpty) return
-        val lg = base
-        if (lg != null) {
-            paint.shader = lg
+        val sh = shader
+        if (sh != null) {
+            sh.setSceneUniforms(palette, b.width(), b.height(), timeSeconds())
+            paint.shader = sh
             canvas.drawRect(b, paint)
+            return
+        }
+        // 兜底：静态渐变 + 缓慢漂移的径向光斑（CPU 绘制）
+        legacyGradient?.let {
+            legacyPaint.shader = it
+            canvas.drawRect(b, legacyPaint)
         }
         val w = b.width().toFloat()
         val h = b.height().toFloat()
-        val angle = phase * 2f * Math.PI.toFloat()
-        blob(canvas, w * (0.22f + 0.10f * sin(angle)), h * (0.22f + 0.06f * cos(angle)), w * 0.75f, palette.blobA)
-        blob(canvas, w * (0.82f + 0.08f * cos(angle * 0.8f)), h * (0.42f + 0.08f * sin(angle * 0.8f)), w * 0.65f, palette.blobB)
-        blob(canvas, w * (0.45f + 0.12f * sin(angle * 1.3f + 1.2f)), h * (0.86f + 0.05f * cos(angle)), w * 0.8f, palette.blobC)
-        paint.shader = null
+        val t = timeSeconds()
+        legacyBlob(canvas, w * (0.22f + 0.10f * kotlin.math.sin(t * 0.21f)),
+            h * (0.24f + 0.08f * kotlin.math.cos(t * 0.17f)), w * 0.75f, palette.blobA)
+        legacyBlob(canvas, w * (0.82f + 0.08f * kotlin.math.cos(t * 0.15f)),
+            h * (0.44f + 0.10f * kotlin.math.sin(t * 0.19f)), w * 0.65f, palette.blobB)
+        legacyBlob(canvas, w * (0.46f + 0.12f * kotlin.math.sin(t * 0.13f + 2f)),
+            h * (0.88f + 0.06f * kotlin.math.cos(t * 0.23f)), w * 0.80f, palette.blobC)
     }
 
-    private fun blob(canvas: Canvas, cx: Float, cy: Float, radius: Float, color: Int) {
+    private fun legacyBlob(canvas: Canvas, cx: Float, cy: Float, radius: Float, color: Int) {
         if (radius <= 0f || Color.alpha(color) == 0) return
-        paint.shader = RadialGradient(cx, cy, radius, color, Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        canvas.drawCircle(cx, cy, radius, paint)
-        paint.shader = null
+        legacyBlobPaint.shader = RadialGradient(cx, cy, radius, color, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, radius, legacyBlobPaint)
+        legacyBlobPaint.shader = null
+    }
+
+    override fun setAlpha(alpha: Int) {
+        paint.alpha = alpha
+        legacyPaint.alpha = alpha
+        legacyBlobPaint.alpha = alpha
+        invalidateSelf()
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        paint.colorFilter = colorFilter
+        legacyPaint.colorFilter = colorFilter
+        legacyBlobPaint.colorFilter = colorFilter
+        invalidateSelf()
+    }
+
+    @Deprecated("固定不透明背景")
+    override fun getOpacity(): Int = PixelFormat.OPAQUE
+}
+
+/**
+ * 玻璃卡片背景。
+ *
+ * 采样 [GlassBackdropDrawable] 使用的同一个 AGSL 场景，按圆角矩形到边缘的距离
+ * 计算法线，产生边缘折射；再叠加多采样磨砂、朝向光源的高光边和斜向反光。
+ * 卡片之间的图案与背景严格对齐，看起来才是“一块玻璃盖在背景上”。
+ */
+class GlassPanelDrawable(
+    private val view: View,
+    private val root: View,
+    private val radiusDp: Int,
+    tint: Int,
+    private val palette: ThemePalette
+) : Drawable() {
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shader = GlassShader.shader(GlassShader.panelProgram())
+    private val path = Path()
+    private val loc = IntArray(2)
+    private val rootLoc = IntArray(2)
+    private val density = view.resources.displayMetrics.density
+    private val tintColor = tint
+    private val fallback = android.graphics.drawable.GradientDrawable().apply {
+        shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+        cornerRadius = radiusDp * density
+        setColor(tintColor)
+        setStroke(kotlin.math.ceil(density).toInt().coerceAtLeast(1), palette.glassStroke())
+    }
+    private var lastW = -1
+    private var lastH = -1
+
+    private fun timeSeconds(): Float = SystemClock.uptimeMillis() / 1000f
+
+    override fun draw(canvas: Canvas) {
+        val w = view.width
+        val h = view.height
+        if (w <= 0 || h <= 0) return
+        val sh = shader
+        if (sh == null) {
+            fallback.setBounds(0, 0, w, h)
+            fallback.draw(canvas)
+            return
+        }
+
+        view.getLocationOnScreen(loc)
+        root.getLocationOnScreen(rootLoc)
+        val ox = (loc[0] - rootLoc[0]).toFloat()
+        val oy = (loc[1] - rootLoc[1]).toFloat()
+        val radiusPx = radiusDp * density
+
+        sh.setSceneUniforms(palette, root.width, root.height, timeSeconds())
+        sh.setFloatUniform("uOrigin", ox, oy)
+        sh.setFloatUniform("uPanel", w.toFloat(), h.toFloat())
+        sh.setFloatUniform("uRadius", radiusPx)
+        sh.setFloatUniform("uRim", (14f * density).coerceAtLeast(12f))
+        sh.setFloatUniform("uRefract", 7f * density)
+        sh.setFloatUniform("uBlur", 6f * density)
+        sh.setFloatUniform("uTint", colorR(tintColor), colorG(tintColor), colorB(tintColor), colorA(tintColor))
+        sh.setFloatUniform("uEdge", colorR(palette.border), colorG(palette.border), colorB(palette.border))
+
+        if (w != lastW || h != lastH) {
+            path.reset()
+            path.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radiusPx, radiusPx, Path.Direction.CW)
+            lastW = w
+            lastH = h
+        }
+        paint.shader = sh
+        canvas.save()
+        canvas.clipPath(path)
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        canvas.restore()
     }
 
     override fun setAlpha(alpha: Int) {
@@ -198,28 +421,6 @@ class GlassBackdropDrawable(
         invalidateSelf()
     }
 
-    override fun getOpacity(): Int = PixelFormat.OPAQUE
-
-    fun start() {
-        if (!animated || animator != null) return
-        animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 18_000L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addUpdateListener {
-                phase = it.animatedValue as Float
-                val now = SystemClock.uptimeMillis()
-                if (now - lastFrame >= 40L) {
-                    lastFrame = now
-                    invalidateSelf()
-                }
-            }
-            start()
-        }
-    }
-
-    fun stop() {
-        animator?.cancel()
-        animator = null
-    }
+    @Deprecated("半透明背景")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
