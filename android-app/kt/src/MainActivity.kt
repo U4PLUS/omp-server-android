@@ -6,9 +6,11 @@ import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -61,7 +63,12 @@ class MainActivity : Activity() {
     private var theme: AppTheme = AppTheme.M3_LIGHT
     private var palette: ThemePalette = Themes.palette(AppTheme.M3_LIGHT)
     private var backdrop: GlassBackdropDrawable? = null
-    private val glassPanels = mutableListOf<View>()
+    private val glassPanels = mutableListOf<GlassPane>()
+    private var glassGl: GlassGlRenderer? = null
+    private var glassBg: BitmapDrawable? = null
+
+    /** API 33+ 且着色器编译成功才走逐卡片 AGSL；否则用 GLES 离屏烘焙。 */
+    private fun useAgs(): Boolean = GlassShader.available() && GlassShader.probe()
 
     private fun isDark(): Boolean = theme.dark
 
@@ -98,7 +105,9 @@ class MainActivity : Activity() {
         val base = containerHighC()
         val tint = blend(base, c, 0.10f)
         val border = Color.argb(230, Color.red(c), Color.green(c), Color.blue(c))
-        statusCardRef?.background = rounded(tint, 24, 1.5f, border)
+        val bg = statusCardRef?.background
+        if (bg is GlassPane) bg.updateTint(tint, border)
+        else statusCardRef?.background = rounded(tint, 24, 1.5f, border)
     }
 
     private fun blend(base: Int, over: Int, ratio: Float): Int {
@@ -188,7 +197,7 @@ class MainActivity : Activity() {
 
             root = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                if (palette.glass) {
+                if (palette.glass && useAgs()) {
                     val bd = GlassBackdropDrawable(palette)
                     backdrop = bd
                     background = bd
@@ -204,6 +213,13 @@ class MainActivity : Activity() {
             root.addView(pageBox)
             root.addView(buildBottomNav())
             setContentView(root)
+            if (palette.glass && !useAgs()) {
+                glassGl = GlassGlRenderer.create()
+                glassGl?.let {
+                    it.setDensity(resources.displayMetrics.density)
+                    root.post { startGlLoop() }
+                }
+            }
             showPage(0)
             UpdateChecker.autoCheck(this) { showUpdateSheet(it) }
             maybeShowDisclaimer()
@@ -214,28 +230,70 @@ class MainActivity : Activity() {
         tick()
     }
 
-    /** 玻璃主题下按约 16fps 重绘，驱动背景光斑与卡片折射；普通主题不跑。 */
+    /** API 33+：逐 View 着色器，约 16fps 重绘即可。 */
     private val glassTicker = object : Runnable {
         override fun run() {
-            if (!palette.glass) return
+            if (!palette.glass || !useAgs()) return
             root.invalidate()
-            glassPanels.removeAll { !it.isAttachedToWindow }
-            for (v in glassPanels) v.invalidate()
+            glassPanels.removeAll { !it.view.isAttachedToWindow }
+            for (p in glassPanels) (p as? Drawable)?.invalidateSelf()
             handler.postDelayed(this, 60L)
+        }
+    }
+
+    /** API 26–32：GLES 离屏烘焙，约 10fps，整帧合成后作为根布局背景。 */
+    private val glTicker = object : Runnable {
+        override fun run() {
+            if (!palette.glass) return
+            bakeGlassFrame()
+            handler.postDelayed(this, 100L)
+        }
+    }
+
+    private fun startGlLoop() {
+        handler.removeCallbacks(glTicker)
+        handler.post(glTicker)
+    }
+
+    private fun bakeGlassFrame() {
+        val gl = glassGl ?: return
+        if (root.width <= 0 || root.height <= 0) return
+        glassPanels.removeAll { !it.view.isAttachedToWindow }
+        val bmp = gl.render(root, glassPanels.toList(), palette, gl.timeSeconds()) ?: return
+        val bd = glassBg
+        if (bd == null) {
+            glassBg = BitmapDrawable(resources, bmp).also { root.background = it }
+        } else {
+            bd.bitmap = bmp
+            bd.invalidateSelf()
+            root.invalidate()
         }
     }
 
     override fun onResume() {
         super.onResume()
-        if (palette.glass) {
-            handler.removeCallbacks(glassTicker)
+        if (!palette.glass) return
+        handler.removeCallbacks(glassTicker)
+        handler.removeCallbacks(glTicker)
+        if (useAgs()) {
             handler.postDelayed(glassTicker, 60L)
+        } else if (glassGl != null) {
+            handler.postDelayed(glTicker, 100L)
         }
     }
 
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(glassTicker)
+        handler.removeCallbacks(glTicker)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        handler.removeCallbacks(glassTicker)
+        handler.removeCallbacks(glTicker)
+        glassGl?.release()
+        glassGl = null
     }
 
     // ---------- 顶部 App Bar ----------
@@ -1264,7 +1322,11 @@ class MainActivity : Activity() {
             }
             addView(themeBox)
             addView(tv(
-                if (GlassShader.probe()) L.t("theme_shader_ok") else L.t("theme_shader_legacy"),
+                when {
+                    GlassShader.available() && GlassShader.probe() -> L.t("theme_shader_ok")
+                    glassGl != null -> L.t("theme_shader_gl")
+                    else -> L.t("theme_shader_legacy")
+                },
                 11f, dimC()
             ).apply { setPadding(0, dp(8), 0, 0) })
         })
@@ -1536,11 +1598,16 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(paddingDp), dp(paddingDp), dp(paddingDp), dp(paddingDp))
         }
-        v.background = if (palette.glass && Color.alpha(color) > 0) {
-            glassPanels.add(v)
-            GlassPanelDrawable(v, root, radiusDp, color, palette)
+        if (palette.glass && Color.alpha(color) > 0) {
+            val d: Drawable = if (useAgs()) {
+                GlassPanelDrawable(v, root, radiusDp, color, palette)
+            } else {
+                GlassCardDrawable(v, root, radiusDp, color, palette)
+            }
+            if (d is GlassPane) glassPanels.add(d)
+            v.background = d
         } else {
-            rounded(color, radiusDp)
+            v.background = rounded(color, radiusDp)
         }
         return v
     }

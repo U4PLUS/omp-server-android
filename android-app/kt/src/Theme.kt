@@ -17,6 +17,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewParent
 
 /**
  * 主题注册表。新增主题只需在此追加枚举与调色板，UI 层统一从 [ThemePalette] 取色。
@@ -354,6 +355,20 @@ class GlassBackdropDrawable(private val palette: ThemePalette) : Drawable() {
 }
 
 /**
+ * 玻璃面板的统一契约。
+ *
+ * API 33+ 每个卡片用 [GlassPanelDrawable] 单独着色；低版本由 GLES 离屏整体烘焙，
+ * 卡片自身只保留 [GlassCardDrawable]（仅弹窗等非主界面需要绘制）。
+ */
+interface GlassPane {
+    val view: View
+    val radiusDp: Int
+    fun tintNow(): Int
+    fun edgeNow(): Int
+    fun updateTint(tint: Int, edge: Int = -1)
+}
+
+/**
  * 玻璃卡片背景。
  *
  * 采样 [GlassBackdropDrawable] 使用的同一个 AGSL 场景，按圆角矩形到边缘的距离
@@ -361,12 +376,12 @@ class GlassBackdropDrawable(private val palette: ThemePalette) : Drawable() {
  * 卡片之间的图案与背景严格对齐，看起来才是“一块玻璃盖在背景上”。
  */
 class GlassPanelDrawable(
-    private val view: View,
+    override val view: View,
     private val root: View,
-    private val radiusDp: Int,
+    override val radiusDp: Int,
     tint: Int,
     private val palette: ThemePalette
-) : Drawable() {
+) : Drawable(), GlassPane {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shader = GlassShader.shader(GlassShader.panelProgram())
@@ -374,7 +389,8 @@ class GlassPanelDrawable(
     private val loc = IntArray(2)
     private val rootLoc = IntArray(2)
     private val density = view.resources.displayMetrics.density
-    private val tintColor = tint
+    private var tintColor = tint
+    private var edgeColor = palette.border
     private val fallback = android.graphics.drawable.GradientDrawable().apply {
         shape = android.graphics.drawable.GradientDrawable.RECTANGLE
         cornerRadius = radiusDp * density
@@ -383,6 +399,18 @@ class GlassPanelDrawable(
     }
     private var lastW = -1
     private var lastH = -1
+
+    override fun tintNow(): Int = tintColor
+
+    override fun edgeNow(): Int = edgeColor
+
+    override fun updateTint(tint: Int, edge: Int) {
+        tintColor = tint
+        if (edge != -1) edgeColor = edge
+        fallback.setColor(tintColor)
+        fallback.setStroke(kotlin.math.ceil(density).toInt().coerceAtLeast(1), edgeColor)
+        invalidateSelf()
+    }
 
     private fun timeSeconds(): Float = SystemClock.uptimeMillis() / 1000f
 
@@ -411,7 +439,7 @@ class GlassPanelDrawable(
         sh.setFloatUniform("uRefract", 7f * density)
         sh.setFloatUniform("uBlur", 6f * density)
         sh.setFloatUniform("uTint", colorR(tintColor), colorG(tintColor), colorB(tintColor), colorA(tintColor))
-        sh.setFloatUniform("uEdge", colorR(palette.border), colorG(palette.border), colorB(palette.border))
+        sh.setFloatUniform("uEdge", colorR(edgeColor), colorG(edgeColor), colorB(edgeColor))
 
         if (w != lastW || h != lastH) {
             path.reset()
@@ -423,6 +451,87 @@ class GlassPanelDrawable(
         canvas.save()
         canvas.clipPath(path)
         canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        canvas.restore()
+    }
+
+    override fun setAlpha(alpha: Int) {
+        paint.alpha = alpha
+        invalidateSelf()
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        paint.colorFilter = colorFilter
+        invalidateSelf()
+    }
+
+    @Deprecated("半透明背景")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+/**
+ * 低版本（GLES 离屏烘焙）时的玻璃卡片。
+ *
+ * 主界面里的卡片由 [GlassGlRenderer] 整帧烘焙，这里不再重复绘制，只把背景留空；
+ * 弹窗、对话框等位于独立窗口的卡片拿不到主界面烘焙，需要自己画一层半透明玻璃。
+ */
+class GlassCardDrawable(
+    override val view: View,
+    private val root: View,
+    override val radiusDp: Int,
+    tint: Int,
+    private val palette: ThemePalette
+) : Drawable(), GlassPane {
+
+    private val density = view.resources.displayMetrics.density
+    private var tintColor = tint
+    private var edgeColor = palette.border
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+    private var lastW = -1
+    private var lastH = -1
+
+    override fun tintNow(): Int = tintColor
+
+    override fun edgeNow(): Int = edgeColor
+
+    override fun updateTint(tint: Int, edge: Int) {
+        tintColor = tint
+        if (edge != -1) edgeColor = edge
+        invalidateSelf()
+    }
+
+    private fun insideMainRoot(): Boolean {
+        var p: ViewParent? = view.parent
+        while (p != null) {
+            if (p === root) return true
+            p = p.parent
+        }
+        return false
+    }
+
+    override fun draw(canvas: Canvas) {
+        if (insideMainRoot()) return
+        val w = view.width
+        val h = view.height
+        if (w <= 0 || h <= 0) return
+        val r = radiusDp * density
+        if (w != lastW || h != lastH) {
+            path.reset()
+            path.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), r, r, Path.Direction.CW)
+            lastW = w
+            lastH = h
+        }
+        canvas.save()
+        canvas.clipPath(path)
+        paint.style = Paint.Style.FILL
+        paint.color = tintColor
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        val stroke = kotlin.math.ceil(density).coerceAtLeast(1f)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = stroke
+        paint.color = edgeColor
+        val i = stroke / 2f
+        canvas.drawRoundRect(i, i, w - i, h - i, r - i, r - i, paint)
         canvas.restore()
     }
 
