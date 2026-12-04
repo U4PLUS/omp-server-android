@@ -565,10 +565,6 @@ class MainActivity : Activity() {
             items.add(L.t("act_compile"))
             actions.add { compilePawn(f) }
         }
-        if (f.name.endsWith(".amx", ignoreCase = true)) {
-            items.add(L.t("act_decompile"))
-            actions.add { decompileAmx(f) }
-        }
         items.add(L.t("act_edit"))
         actions.add { showFileEditor(f) }
         items.add(L.t("act_download"))
@@ -576,73 +572,6 @@ class MainActivity : Activity() {
         items.add(L.t("act_delete"))
         actions.add { deleteFile(f) }
         AlertDialog.Builder(this).setTitle(f.name).setItems(items.toTypedArray()) { _, i -> actions[i]() }.show()
-    }
-
-    /** 反编译 .amx：后台解析，结果弹窗展示，可复制或另存为 .pwn。 */
-    private fun decompileAmx(f: File) {
-        val prog = AlertDialog.Builder(this)
-            .setMessage(L.t("decompile_progress"))
-            .setCancelable(false)
-            .show()
-        Thread {
-            var code: String? = null
-            var err: String? = null
-            try {
-                val amx = AmxFile.parse(f)
-                code = AmxDecompiler(amx).decompile()
-            } catch (t: Throwable) {
-                err = t.message ?: t.toString()
-            }
-            runOnUiThread {
-                try { prog.dismiss() } catch (e: Exception) { }
-                val result = code
-                if (result == null) {
-                    AlertDialog.Builder(this)
-                        .setTitle(L.t("decompile_failed"))
-                        .setMessage(err ?: "?")
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show()
-                } else {
-                    showDecompiled(f, result)
-                }
-            }
-        }.start()
-    }
-
-    private fun showDecompiled(src: File, code: String) {
-        val view = TextView(this).apply {
-            setTextColor(textC())
-            textSize = 10f
-            typeface = Typeface.MONOSPACE
-            setTextIsSelectable(true)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            text = code
-        }
-        val scroll = ScrollView(this).apply { addView(view) }
-        val dlg = AlertDialog.Builder(this)
-            .setTitle(L.t("decompile_title") + " · " + src.name)
-            .setView(scroll)
-            .setPositiveButton(L.t("copy")) { _, _ -> copyText(code) }
-            .setNeutralButton(L.t("save")) { _, _ ->
-                // 不覆盖原始源码：同名 .pwn 已存在时改存 <name>.decompiled.pwn
-                var out = File(src.parentFile, src.nameWithoutExtension + ".pwn")
-                if (out.exists()) out = File(src.parentFile, src.nameWithoutExtension + ".decompiled.pwn")
-                try {
-                    out.writeText(code)
-                    android.widget.Toast.makeText(this, L.t("decompile_saved") + " " + out.name,
-                        android.widget.Toast.LENGTH_SHORT).show()
-                } catch (t: Throwable) {
-                    android.widget.Toast.makeText(this, t.message ?: "save failed",
-                        android.widget.Toast.LENGTH_LONG).show()
-                }
-            }
-            .setNegativeButton(L.t("close"), null)
-            .create()
-        dlg.show()
-        dlg.window?.setLayout(
-            (resources.displayMetrics.widthPixels * 0.94f).toInt(),
-            (resources.displayMetrics.heightPixels * 0.8f).toInt()
-        )
     }
 
     private fun compilePawn(src: File) {
