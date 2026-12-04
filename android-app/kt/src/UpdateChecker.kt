@@ -40,10 +40,14 @@ object UpdateChecker {
     private const val REPO = "U4PLUS/omp-server-android"
 
     // 优先正式 Release（/releases/latest），没有正式版时回退到持续更新的预发布。
-    private val SOURCES = arrayOf(
-        MIRROR + "https://github.com/" + REPO + "/releases/latest/download/version.json",
-        MIRROR + "https://github.com/" + REPO + "/releases/download/pre-release/version.json"
-    )
+    // 带时间戳绕过加速镜像缓存：否则刚发布的版本可能几分钟内仍读到旧的 version.json。
+    private fun sources(): Array<String> {
+        val bust = "?t=" + System.currentTimeMillis()
+        return arrayOf(
+            MIRROR + "https://github.com/" + REPO + "/releases/latest/download/version.json" + bust,
+            MIRROR + "https://github.com/" + REPO + "/releases/download/pre-release/version.json" + bust
+        )
+    }
 
     private val pool = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -95,7 +99,7 @@ object UpdateChecker {
     }
 
     private fun fetch(): UpdateInfo? {
-        for (src in SOURCES) {
+        for (src in sources()) {
             var conn: HttpURLConnection? = null
             try {
                 conn = (URL(src).openConnection() as HttpURLConnection).apply {
