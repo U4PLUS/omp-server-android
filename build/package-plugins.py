@@ -89,7 +89,9 @@ def main():
             z.write(src, binary)
 
         entry = dict(manifest)
-        entry["file"] = f"{install_to}/{zip_name}"
+        # Release 资产是扁平命名：catalog 里用 basename，分类由 installTo 表达
+        entry["file"] = zip_name
+        entry["path"] = f"{install_to}/{zip_name}"
         entry["sha256"] = sha256_file(zip_path)
         entry["size"] = os.path.getsize(zip_path)
         entry["binarySha256"] = bsha
