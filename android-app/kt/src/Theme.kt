@@ -391,7 +391,7 @@ class GlassPanelDrawable(
         val h = view.height
         if (w <= 0 || h <= 0) return
         val sh = shader
-        if (sh == null) {
+        if (sh !is RuntimeShader) {
             fallback.setBounds(0, 0, w, h)
             fallback.draw(canvas)
             return
