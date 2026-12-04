@@ -17,6 +17,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -290,47 +292,58 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(4), dp(16), dp(6))
         }
 
-        // 状态 Hero 卡
-        val statusCard = card(containerHighC(), 28, 18).apply {
-            layoutParams = lp(marginBottom = 10)
-        }
-        val statusRow = LinearLayout(this).apply {
+        // 顶部状态区：左侧状态卡（1:1），右侧端口/时长上下两排
+        val heroRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutParams = lp(marginBottom = 10)
         }
-        val statusCol = LinearLayout(this).apply {
+        val statusCard = card(containerHighC(), 24, 16).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                .apply { marginEnd = dp(8) }
+        }
+        val badge = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginBottom = dp(8) }
+            setImageDrawable(loadIcon("ic_server"))
+            setColorFilter(accentC(), PorterDuff.Mode.SRC_IN)
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            background = rounded(secondaryContainer(), 999)
+        }
+        statusCard.addView(badge)
+        stateText = tv("--", 24f, textC(), true).apply {
+            isSingleLine = true
+            setAutoSizeTextTypeUniformWithConfiguration(16, 24, 1, TypedValue.COMPLEX_UNIT_SP)
+        }
+        gmText = tv("", 12f, dimC()).apply {
+            setPadding(0, dp(3), 0, 0)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        statusCard.addView(stateText)
+        statusCard.addView(gmText)
+        errText = tv("", 11f, redC()).apply {
+            setPadding(0, dp(6), 0, 0)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            visibility = View.GONE
+        }
+        statusCard.addView(errText)
+        heroRow.addView(statusCard)
+
+        val metricsCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        stateText = tv("--", 30f, textC(), true)
-        gmText = tv("", 13f, dimC()).apply { setPadding(0, dp(2), 0, 0) }
-        statusCol.addView(stateText)
-        statusCol.addView(gmText)
-        statusRow.addView(statusCol)
-        val badge = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-            setImageDrawable(loadIcon("ic_server"))
-            setColorFilter(accentC(), PorterDuff.Mode.SRC_IN)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            background = rounded(secondaryContainer(), 999)
-        }
-        statusRow.addView(badge)
-        statusCard.addView(statusRow)
-        errText = tv("", 12f, redC()).apply { setPadding(0, dp(8), 0, 0) }
-        statusCard.addView(errText)
-        page.addView(statusCard)
-
-        // 指标卡
-        val statsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = lp(marginBottom = 10)
-        }
         val (pc, pv) = statCard(L.t("state_port")); portText = pv
         val (uc, uv) = statCard(L.t("state_uptime")); uptimeText = uv
-        pc.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-        uc.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        statsRow.addView(pc); statsRow.addView(uc)
-        page.addView(statsRow)
+        pc.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { marginBottom = dp(8) }
+        uc.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        metricsCol.addView(pc)
+        metricsCol.addView(uc)
+        heroRow.addView(metricsCol)
+        page.addView(heroRow)
 
         // 操作按钮
         val btns = LinearLayout(this).apply {
@@ -2024,6 +2037,7 @@ class MainActivity : Activity() {
             else -> greenC()
         })
         errText?.text = if (err.isNotEmpty()) L.t("state_error") + ": " + err else ""
+        errText?.visibility = if (err.isNotEmpty()) View.VISIBLE else View.GONE
         portText?.text = if (port > 0) port.toString() else "—"
         uptimeText?.text = fmtUptime(if (state == 0) 0 else start)
         gmText?.text = L.t("state_gamemode") + " · " + (if (gm.isNotEmpty()) gm else "—")
