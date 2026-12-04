@@ -107,7 +107,11 @@ class AmxFile private constructor(val bytes: ByteArray) {
         cod = i32(12); dat = i32(16); hea = i32(20); stp = i32(24)
         nametable = i32(52)
         isCompact = (flags and 0x04) != 0
-        if (cod < 56 || dat <= cod || hea < dat || hea > bytes.size) {
+        if (cod < 56 || dat <= cod || hea < dat || dat > bytes.size) {
+            throw AmxFmtException("AMX 段布局异常 (cod=$cod dat=$dat hea=$hea size=${bytes.size})")
+        }
+        // 紧凑格式的 hea 是展开后的内存大小，可以大于文件本身
+        if (!isCompact && hea > bytes.size) {
             throw AmxFmtException("AMX 段布局异常 (cod=$cod dat=$dat hea=$hea size=${bytes.size})")
         }
     }
@@ -119,21 +123,26 @@ class AmxFile private constructor(val bytes: ByteArray) {
         codeCells = IntArray(codeBytes / 4)
         dataCells = IntArray(dataBytes / 4)
         val total = codeCells.size + dataCells.size
+        if (total <= 0 || total > 32_000_000) throw AmxFmtException("段大小异常（$total 个 cell）")
         if (isCompact) {
             val all = IntArray(total)
             var p = cod
             for (i in 0 until total) {
                 var value = 0
-                var shift = 0
-                var last = 0
+                var first = -1
+                var count = 0
+                var c: Int
                 do {
                     if (p >= bytes.size) throw AmxFmtException("紧凑编码截断")
-                    last = bytes[p].toInt() and 0xFF
-                    value = value or ((last and 0x7F) shl shift)
-                    shift += 7
+                    c = bytes[p].toInt() and 0xFF
+                    if (first < 0) first = c
+                    // 高位组在前：value = value*128 + (c & 0x7f)
+                    value = (value shl 7) or (c and 0x7F)
+                    count++
                     p++
-                } while ((last and 0x80) != 0 && shift < 35)
-                if ((last and 0x40) != 0 && shift < 32) value = value or (-1 shl shift)
+                } while ((c and 0x80) != 0 && count < 5)
+                val bits = 7 * count
+                if (first >= 0 && (first and 0x40) != 0 && bits < 32) value = value or (-1 shl bits)
                 all[i] = value
             }
             System.arraycopy(all, 0, codeCells, 0, codeCells.size)
@@ -147,9 +156,9 @@ class AmxFile private constructor(val bytes: ByteArray) {
     private fun entryName(tableOfs: Int, index: Int): String {
         val base = tableOfs + index * defSize
         if (defSize == 8) {
-            val nameOfs = i32(base)
-            val p = nametable + nameOfs
-            if (p in 0 until bytes.size) return cstr(p)
+            // 表项布局：address(4) + nameofs(4)，nameofs 是相对文件起始的绝对偏移
+            val nameOfs = i32(base + 4)
+            if (nameOfs in 0 until bytes.size) return cstr(nameOfs)
             return ""
         }
         return cstr(base + 4)
@@ -164,7 +173,7 @@ class AmxFile private constructor(val bytes: ByteArray) {
                 val ofs = pub + i * defSize
                 if (ofs + defSize > bytes.size) break
                 val name = entryName(pub, i)
-                val addr = i32(ofs + 4)
+                val addr = i32(ofs)
                 if (name.isNotEmpty()) publics[addr] = name
             }
         }
@@ -181,7 +190,7 @@ class AmxFile private constructor(val bytes: ByteArray) {
                 val ofs = pv + i * defSize
                 if (ofs + defSize > bytes.size) break
                 val name = entryName(pv, i)
-                if (name.isNotEmpty()) pubvars[i32(ofs + 4)] = name
+                if (name.isNotEmpty()) pubvars[i32(ofs)] = name
             }
         }
     }
