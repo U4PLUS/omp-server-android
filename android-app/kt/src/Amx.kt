@@ -19,7 +19,9 @@ data class AmxSymbol(
 ) {
     val isFunction get() = ident == 9
     val isGlobal get() = vclass == 0
-    val isLocal get() = vclass == 2
+    // Pawn 调试信息里：0=global、1=local（含参数）、2=static
+    val isLocal get() = vclass == 1
+    val isStatic get() = vclass == 2
 }
 
 data class AmxLine(val addr: Int, val line: Int, val file: String)
@@ -282,15 +284,21 @@ class AmxFile private constructor(val bytes: ByteArray) {
     fun functions(): List<AmxFunction> {
         val res = ArrayList<AmxFunction>()
         val debugFns = symbols.filter { it.isFunction && it.codeEnd > it.codeStart }
-            .sortedBy { it.codeStart }
         if (debugFns.isNotEmpty()) {
-            for ((idx, s) in debugFns.withIndex()) {
+            // 去掉“容器符号”（范围完整包含另一个函数，如 @timer 覆盖整个文件）
+            val kept = debugFns.filter { s ->
+                debugFns.none { o ->
+                    o !== s && o.codeStart <= s.codeStart && o.codeEnd >= s.codeEnd &&
+                        (o.codeStart < s.codeStart || o.codeEnd > s.codeEnd)
+                }
+            }.distinctBy { it.codeStart to it.codeEnd }
+            for (s in kept.sortedBy { it.codeStart }) {
                 val end = s.codeEnd.coerceIn(0, codeSize)
                 val start = s.codeStart.coerceIn(0, codeSize)
                 if (end <= start) continue
-                res.add(AmxFunction(s.name, start, end, publics.keys.any { it == s.address }))
+                res.add(AmxFunction(s.name, start, end, publics.containsKey(s.address)))
             }
-            return res
+            if (res.isNotEmpty()) return res
         }
         val starts = publics.keys.sorted()
         for ((idx, a) in starts.withIndex()) {
