@@ -35,7 +35,9 @@ import android.widget.Switch
 import android.widget.TextView
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
@@ -796,12 +798,24 @@ class MainActivity : Activity() {
 
     /** 自适应解码：优先 UTF-8，坏字符过多时按 GBK（旧脚本常见）。 */
     private fun decodeLog(buf: ByteArray, skip: Long): String {
-        val utf = String(buf, Charsets.UTF_8)
-        var bad = 0
-        for (ch in utf) if (ch == '\uFFFD') bad++
-        val text = if (bad > 2 && bad * 20 > utf.length) String(buf, Charset.forName("GBK")) else utf
+        // 服务器日志里的中文是 GB2312/GBK 编码；只有能严格按 UTF-8 解码时才用 UTF-8
+        for (off in 0..3) {
+            if (off >= buf.size) break
+            val s = strictUtf8(buf, off)
+            if (s != null) return if (skip > 0 || off > 0) s.trimStart('\uFFFD') else s
+        }
+        val text = String(buf, Charset.forName("GB18030"))
         // 从文件中间开始读时，首字符可能是被截断的多字节字符
         return if (skip > 0) text.trimStart('\uFFFD') else text
+    }
+
+    private fun strictUtf8(buf: ByteArray, off: Int): String? = try {
+        val dec = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        dec.decode(ByteBuffer.wrap(buf, off, buf.size - off)).toString()
+    } catch (_: Exception) {
+        null
     }
 
     private fun attachAutoFollow(sc: ScrollView, tv: TextView) {
