@@ -41,14 +41,13 @@ jobs:
       - name: 构建依赖
         run: |
           export OMP_PLUGIN_DEPS="$DEPS"
-          PAWNREQ_ONLY_OPENSSL=1 ./build/build-pawnreq-deps.sh
+          PAWNREQ_ONLY_OPENSSL=1 bash ./build/build-pawnreq-deps.sh
           echo "OMP_PLUGIN_DEPS=$DEPS" >> "$GITHUB_ENV"
           echo "OMP_PLUGIN_OPENSSL=$DEPS/openssl" >> "$GITHUB_ENV"
 
       - name: 构建 omp-mysql.so
         run: |
-          chmod +x plugins/mysql/build-android.sh
-          ./plugins/mysql/build-android.sh
+          bash plugins/mysql/build-android.sh
 
       - name: 校验产物
         run: |
