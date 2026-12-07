@@ -78,7 +78,8 @@ cmake -S "$REPO" -B "$BUILD" -G Ninja \
   -DOPENSSL_ROOT_DIR="$DEPS/openssl" \
   -DOPENSSL_INCLUDE_DIR="$DEPS/openssl/include" \
   -DOPENSSL_SSL_LIBRARY="$DEPS/openssl/libssl.a" \
-  -DOPENSSL_CRYPTO_LIBRARY="$DEPS/openssl/libcrypto.a"
+  -DOPENSSL_CRYPTO_LIBRARY="$DEPS/openssl/libcrypto.a" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--exclude-libs,ALL -Wl,--gc-sections"
 
 log "cmake build (jobs=$JOBS)"
 cmake --build "$BUILD" --parallel "$JOBS"
@@ -89,10 +90,12 @@ SO="$BUILD/omp-mysql.so"
 [ -f "$SO" ] || { echo "错误: 未找到 omp-mysql.so" >&2; exit 1; }
 
 STRIP="${ANDROID_NDK_HOME:-}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-cp "$SO" "$SRC/omp-mysql.so"
+# 先在构建树里 strip，再复制：build-native.sh 会按 maxdepth 3 收集 *.so，
+# 若构建树里的未 strip 副本留在原地，会覆盖掉同名成品（曾导致 12.6MB 的包）。
 if [ -x "$STRIP" ]; then
-  "$STRIP" --strip-unneeded "$SRC/omp-mysql.so" || true
+  "$STRIP" --strip-unneeded "$SO" || true
 fi
+cp "$SO" "$SRC/omp-mysql.so"
 
 if [ -f "$REPO/include/omp-mysql.inc" ]; then
   cp "$REPO/include/omp-mysql.inc" "$SRC/omp-mysql.inc"

@@ -177,7 +177,9 @@ for pdir in "$PLUGINS_DIR"/*/; do
   # 每个插件单独打包到 plugins/<name>/
   pout="$PLUGINS_BUNDLE/$pname"
   mkdir -p "$pout"
+  # 只收成品目录的产物；排除上游源码树(src/)与构建树(build-*)里的中间副本
   find "$pdir" -maxdepth 3 -name '*.so' -newermt '-10 minutes' \
+    -not -path '*/src/*' -not -path '*/build-*/*' \
     -exec cp {} "$pout/" \; 2>/dev/null || true
   # 组件附带的 Pawn 头文件（如 omp-mysql.inc），随资源包一起分发
   find "$pdir" -maxdepth 2 -name '*.inc' -exec cp {} "$pout/" \; 2>/dev/null || true

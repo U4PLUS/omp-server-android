@@ -56,10 +56,25 @@ jobs:
           "$NDK_BIN/llvm-readelf" -d plugins/mysql/omp-mysql.so | grep NEEDED || true
           ls -l plugins/mysql/omp-mysql.so plugins/mysql/omp-mysql.inc
 
+      # 用官方预编译 pawncc（与设备内置同版本 3.10.11）编译冒烟测试脚本，
+      # 保证 tests/pawn/mysql_test.pwn 与 omp-mysql.inc 的 API 始终一致。
+      - name: 编译测试脚本 (pawncc)
+        run: |
+          curl -fsSL -o /tmp/pawnc.tar.gz \
+            https://github.com/openmultiplayer/compiler/releases/download/v3.10.11/pawnc-3.10.11-linux.tar.gz
+          mkdir -p /tmp/pawnc && tar xf /tmp/pawnc.tar.gz -C /tmp/pawnc
+          PC="$(find /tmp/pawnc -name pawncc -type f | head -1)"
+          echo "pawncc: $PC"
+          "$PC" tests/pawn/mysql_test.pwn \
+            -i android-app/assets/server/pawncc/include \
+            -o /tmp/mysql_test.amx
+          ls -l /tmp/mysql_test.amx
+
       - uses: actions/upload-artifact@v4
         with:
           name: omp-mysql-arm64
           path: |
             plugins/mysql/omp-mysql.so
             plugins/mysql/omp-mysql.inc
+            /tmp/mysql_test.amx
           retention-days: 7
