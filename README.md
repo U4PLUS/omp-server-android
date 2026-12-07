@@ -11,6 +11,7 @@
 - 服务器日志：落盘 server_log.txt + 自动跟随滚动/手动固定/内容变化检测
 - 文件接口（MT 管理器可浏览/新建/上传/编译 pawncc）、内置 FTP（匿名，PORT/EPSV）
 - `plugins/` 目录自由添加 aarch64 SA-MP 插件（`config.json` → `pawn.legacy_plugins`）
+- **MySQL/MariaDB 组件**：omp-mysql 1.1.0，静态链接 MariaDB Connector/C + OpenSSL，强制 TLS（`components/`）
 - 深色/浅色主题、运行时长、服务器关闭自动清日志
 
 ## 目录结构
@@ -21,7 +22,8 @@ android-app/            安卓 APP 工程（Kotlin 源码/清单/资源/打包�
 android-app/assets/server/   服务器运行时资源（config.json、组件清单、pawncc/include、gamemode 样例）
 pawn-include/           open.mp 官方 Pawn include 集
 build/                  标准化构建脚本（toolchain-arm64.cmake、build-native.sh、build-apk.sh）
-plugins/                第三方插件源码（filemanager/mapandreas/pawn-requests/sampvoice/sscanf/streamer）
+plugins/                第三方插件/组件源码（filemanager/mapandreas/pawn-requests/sampvoice/sscanf/streamer/mysql）
+tests/pawn/             Pawn 冒烟测试脚本（如 mysql_test.pwn）
 .github/workflows/      CI（build.yml → Pre-Release；release.yml → 正式 Release）
 AirportSpawn.pwn        示例游戏模式（机场出生 + /c 刷车）
 ```

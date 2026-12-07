@@ -2,8 +2,14 @@
  * omp-MySQL 冒烟测试（filterscript）
  * ---------------------------------------------------------------------------
  * 放到 filterscripts/ 并在 config.json 的 pawn.side_scripts 里启用即可。
- * 流程：连接（强制 TLS）→ 建表 → 批量插入 → 读取并打印 → 删表 → 断开。
- * 任何一步失败都会通过 OnQueryError 或直接 print 输出 [FAIL]。
+ * 流程：连接（强制 TLS）→ 删旧表 → 建表 → 插入 → 查询校验 → 关闭。
+ * 全程使用同步接口 mysql_execute_sync，结果确定、便于判定。
+ * 任何一步失败都会打印 [FAIL]，成功打印 [PASS]。
+ *
+ * 注意：
+ *  - 每次启动都先 DROP 再 CREATE，行数判定不受上一轮遗留数据影响。
+ *  - 文件内含测试库明文凭据，仅供测试环境使用，勿用于生产。
+ *  - 同步接口会阻塞服务器主线程，仅供测试；正式代码请用 mysql_execute 异步接口。
  */
 
 #include <open.mp>
@@ -15,17 +21,7 @@
 #define DB_PASS     "6JrWVcnxJ7Ra79BW"
 #define DB_NAME     "openmpserver"
 
-#define TEST_TABLE  "omp_mysql_smoke"
-
 #pragma tabsize 4
-
-new MySQL:gDB = MYSQL_INVALID_HANDLE;
-
-forward OnQueryError(errorid, const error[], const callback[], const query[], MySQL:handle);
-forward OnTableReady();
-forward OnRowsInserted();
-forward OnRowsRead();
-forward OnTableDropped();
 
 public OnFilterScriptInit()
 {
@@ -43,8 +39,8 @@ public OnFilterScriptInit()
     mysql_config_set(cfg, CONNECT_TIMEOUT, 10);
     mysql_config_set(cfg, SSL_MODE, SSL_MODE_REQUIRED);
 
-    gDB = mysql_connect(DB_HOST, DB_USER, DB_PASS, DB_NAME, cfg);
-    if (gDB == MYSQL_INVALID_HANDLE)
+    new MySQL:db = mysql_connect(DB_HOST, DB_USER, DB_PASS, DB_NAME, cfg);
+    if (db == MYSQL_INVALID_HANDLE)
     {
         new err[256];
         mysql_error(err);
@@ -54,59 +50,59 @@ public OnFilterScriptInit()
 
     new ver[64], cipher[64];
     mysql_version(ver);
-    mysql_get_tls_cipher(cipher, sizeof cipher, gDB);
+    mysql_get_tls_cipher(cipher, sizeof cipher, db);
     printf("[ok] 已连接: client=%s tls=%d cipher=%s",
-        ver, _:mysql_is_tls_enabled(gDB), cipher);
+        ver, _:mysql_is_tls_enabled(db), cipher);
 
-    mysql_execute(gDB,
-        "CREATE TABLE IF NOT EXISTS omp_mysql_smoke (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(64) NOT NULL, score INT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)",
-        "OnTableReady");
-    return 1;
-}
-
-public OnFilterScriptExit()
-{
-    if (gDB != MYSQL_INVALID_HANDLE)
+    // DDL 也用 use_cache=true 取句柄，便于统一判定成功/失败（false 时句柄恒为 0）
+    new ResultSet:drop = mysql_execute_sync(db, "DROP TABLE IF EXISTS omp_mysql_smoke");
+    if (drop == MYSQL_INVALID_CACHE)
     {
-        mysql_close(gDB);
-        gDB = MYSQL_INVALID_HANDLE;
-        print("[ok] 连接已关闭");
+        printf("[FAIL] 清理旧表失败 errno=%d", mysql_errno());
+        mysql_close(db);
+        return 1;
     }
-    return 1;
-}
-
-public OnTableReady()
-{
-    new rows = mysql_rs_affected_rows();
-    printf("[ok] 建表完成 (affected=%d)", rows);
-    mysql_execute(gDB,
-        "INSERT INTO omp_mysql_smoke (name, score) VALUES ('alpha', 10), ('beta', 20), ('gamma', 30)",
-        "OnRowsInserted");
-    return 1;
-}
-
-public OnRowsInserted()
-{
-    new rows = mysql_rs_affected_rows();
-    new id = mysql_rs_insert_id();
-    printf("[ok] 插入 %d 行 (last insert id=%d)", rows, id);
-    if (rows != 3)
+    else
     {
-        print("[FAIL] 期望插入 3 行");
+        mysql_rs_release(drop);
     }
-    mysql_execute(gDB,
-        "SELECT id, name, score FROM omp_mysql_smoke ORDER BY id",
-        "OnRowsRead");
-    return 1;
-}
+    print("[ok] 已清理旧表");
 
-public OnRowsRead()
-{
-    new rows;
+    new ResultSet:ddl = mysql_execute_sync(db,
+        "CREATE TABLE omp_mysql_smoke (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(64) NOT NULL, score INT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+    if (ddl == MYSQL_INVALID_CACHE)
+    {
+        printf("[FAIL] 建表失败 errno=%d", mysql_errno());
+        mysql_close(db);
+        return 1;
+    }
+    mysql_rs_release(ddl);
+    print("[ok] 建表完成");
+
+    new ResultSet:ins = mysql_execute_sync(db,
+        "INSERT INTO omp_mysql_smoke (name, score) VALUES ('alpha', 10), ('beta', 20), ('gamma', 30)");
+    if (ins == MYSQL_INVALID_CACHE)
+    {
+        printf("[FAIL] 插入失败 errno=%d", mysql_errno());
+        mysql_close(db);
+        return 1;
+    }
+    mysql_rs_release(ins);
+    print("[ok] 插入 3 行");
+
+    new ResultSet:rs = mysql_execute_sync(db,
+        "SELECT id, name, score FROM omp_mysql_smoke ORDER BY id");
+    if (rs == MYSQL_INVALID_CACHE)
+    {
+        printf("[FAIL] 查询失败 errno=%d", mysql_errno());
+        mysql_close(db);
+        return 1;
+    }
+
+    new rows, id, score, name[64];
     mysql_rs_row_count(rows);
     printf("[ok] 查询返回 %d 行", rows);
 
-    new id, score, name[64];
     for (new r = 0; r < rows; r++)
     {
         mysql_rs_get_int(r, 0, id);
@@ -114,6 +110,8 @@ public OnRowsRead()
         mysql_rs_get_int(r, 2, score);
         printf("    row %d: id=%d name=%s score=%d", r, id, name, score);
     }
+
+    mysql_rs_release(rs);
 
     if (rows == 3)
     {
@@ -124,19 +122,7 @@ public OnRowsRead()
         print("[FAIL] 行数不为 3");
     }
 
-    mysql_execute(gDB, "DROP TABLE IF EXISTS omp_mysql_smoke", "OnTableDropped");
-    return 1;
-}
-
-public OnTableDropped()
-{
+    mysql_close(db);
     print("========== smoke test 结束 ==========");
-    return 1;
-}
-
-public OnQueryError(errorid, const error[], const callback[], const query[], MySQL:handle)
-{
-    printf("[FAIL] 查询出错 errno=%d callback=%s error=%s query=%s",
-        errorid, callback, error, query);
     return 1;
 }

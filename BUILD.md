@@ -150,6 +150,42 @@ App 内置 MCP（Model Context Protocol）服务端，局域网内的 AI 客户�
 - 正式发布：`Actions → release → Run workflow`，填入日历版本 tag（如 `v2026.12.3`）；会全量构建 native 并发布为非预发布 Release，`make_latest: true`。
 - 常规 push 仍更新 `pre-release` / `pre-release-dev` 预发布。
 
+## MySQL 组件（omp-mysql）
+
+第三方组件 [`Mac-Andreas/omp-MySQL`](https://github.com/Mac-Andreas/omp-MySQL) v1.1.0（MIT）。
+上游源码不进本仓库，构建时克隆，产物随资源包与 APK 内置 include 一起分发。
+
+```bash
+export ANDROID_NDK_HOME=/path/to/android-ndk
+bash plugins/mysql/build-android.sh      # 产物：plugins/mysql/omp-mysql.so + omp-mysql.inc
+```
+
+- **依赖**：zlib + OpenSSL 3.0.13 静态库，由 `build/build-pawnreq-deps.sh` 预构建
+  （`PAWNREQ_ONLY_OPENSSL=1` 只构建 zlib/openssl 两个；CI 把结果缓存在 `build/mysql-deps`）。
+  MariaDB Connector/C 3.4.8 作为子模块在构建脚本里就地编译。
+- **链接**：`-Wl,--exclude-libs,ALL -Wl,--gc-sections` 收敛静态库符号。strip 后约 4.8 MB，
+  `NEEDED` 只有 `libdl/libm/libc++_shared/libc`（OpenSSL、MariaDB 均已静态链入）。
+  这样可以避免与同样静态链接 OpenSSL 的 `requests.so` 互相覆盖符号。
+- **安装**：`omp-mysql.so` → `components/`（open.mp 原生组件，**不是** `plugins/`，
+  也不写入 `pawn.legacy_plugins`）；`omp-mysql.inc` → `pawncc/include/` 或随资源包 `include` 字段分发。
+- **TLS 强制开启**：没有“关闭 SSL”的开关，只有校验收紧程度
+  （`SSL_MODE_REQUIRED` 加密不验证 / `VERIFY_CA` / `VERIFY_IDENTITY`）。
+
+### 冒烟测试
+
+`tests/pawn/mysql_test.pwn` 是 filterscript：连接测试库 → 删旧表 → 建表 → 插入 3 行 →
+查询校验并打印 `[PASS]`。全程使用同步接口 `mysql_execute_sync`，结果确定。
+
+1. 编译：`plugin-mysql` 工作流会自动用官方 pawncc 3.10.11 编译并放进 artifact；
+   手动编译时 `-i`/`-o` **必须紧贴路径**：
+   `pawncc tests/pawn/mysql_test.pwn -i<include 目录> -o<输出>.amx`
+2. 部署：`.amx` → `filterscripts/`，在 `config.json` 的 `pawn.side_scripts` 加入 `filterscripts/mysql_test`。
+3. 重启服务器，日志应依次出现：
+   `[MySQL] connected (TLS TLS_AES_256_GCM_SHA384)` → `[ok] 建表完成` → `[ok] 插入 3 行`
+   → `[ok] 查询返回 3 行` → `[PASS] 读回 3 行，数据链路正常`。
+
+> 脚本内含测试库明文凭据，仅供测试环境使用；测试完请从 `side_scripts` 移除，否则每次启动都会执行。
+
 ## 资源包格式（面向资源市场）
 
 CI 在构建 native 后会额外产出统一格式的资源包，并发布到滚动 tag `packages`：
@@ -167,8 +203,9 @@ packages/
 每个 zip 内固定包含：
 
 ```
-manifest.json   # id/name/version/kind/abi/installTo/requires/sha256/...
+manifest.json   # id/name/version/kind/abi/installTo/requires/sha256/... include
 <binary>.so     # 二进制本体
+<name>.inc      # 可选：附带的 Pawn 头文件（如 omp-mysql.inc）
 ```
 
 `catalog.json` 结构：
@@ -180,7 +217,7 @@ manifest.json   # id/name/version/kind/abi/installTo/requires/sha256/...
   "coreVersion": "1.6.7",
   "abi": "arm64-v8a",
   "commit": "<git sha>",
-  "count": 6,
+  "count": 7,
   "packages": [
     {
       "id": "streamer", "kind": "component", "version": "0.0.1",
