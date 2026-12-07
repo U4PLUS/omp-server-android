@@ -1,0 +1,65 @@
+name: plugin-mysql
+
+# 只构建 MySQL 组件（arm64）用于快速迭代；正式出包仍走 build.yml。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NDK_VERSION: 27.2.12479018
+  DEPS: ${{ github.workspace }}/build/mysql-deps
+
+jobs:
+  build:
+    name: 构建 omp-mysql (arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Android NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;${{ env.NDK_VERSION }}'
+
+      - name: 定位 NDK + 构建工具
+        run: |
+          NDK_PATH="$(ls -d "$ANDROID_SDK_ROOT"/ndk/* | head -n1)"
+          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build cmake
+          cmake --version | head -1
+
+      # zlib + OpenSSL 静态库（3.0.13，android-arm64）
+      - name: 缓存依赖 (zlib + openssl)
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.DEPS }}
+          key: mysql-deps-${{ runner.os }}-${{ hashFiles('build/build-pawnreq-deps.sh') }}
+
+      - name: 构建依赖
+        run: |
+          export OMP_PLUGIN_DEPS="$DEPS"
+          PAWNREQ_ONLY_OPENSSL=1 ./build/build-pawnreq-deps.sh
+          echo "OMP_PLUGIN_DEPS=$DEPS" >> "$GITHUB_ENV"
+          echo "OMP_PLUGIN_OPENSSL=$DEPS/openssl" >> "$GITHUB_ENV"
+
+      - name: 构建 omp-mysql.so
+        run: |
+          chmod +x plugins/mysql/build-android.sh
+          ./plugins/mysql/build-android.sh
+
+      - name: 校验产物
+        run: |
+          NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$NDK_BIN/llvm-readelf" -d plugins/mysql/omp-mysql.so | grep NEEDED || true
+          ls -l plugins/mysql/omp-mysql.so plugins/mysql/omp-mysql.inc
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omp-mysql-arm64
+          path: |
+            plugins/mysql/omp-mysql.so
+            plugins/mysql/omp-mysql.inc
+          retention-days: 7

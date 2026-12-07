@@ -84,9 +84,18 @@ def main():
         os.makedirs(subdir, exist_ok=True)
         zip_name = f"{pid}-{version}.zip"
         zip_path = os.path.join(subdir, zip_name)
+        # 可选随包分发的 Pawn 头文件（如 mysql 的 omp-mysql.inc）
+        inc_name = pkg.get("include")
+        inc_src = os.path.join(bundle, "plugins", pid, inc_name) if inc_name else None
+        if not (inc_src and os.path.isfile(inc_src)):
+            inc_src = None
+        else:
+            manifest["include"] = inc_name
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             z.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
             z.write(src, binary)
+            if inc_src:
+                z.write(inc_src, inc_name)
 
         entry = dict(manifest)
         # Release 资产是扁平命名：catalog 里用 basename，分类由 installTo 表达

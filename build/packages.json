@@ -40,6 +40,19 @@
       "requires": []
     },
     {
+      "id": "mysql",
+      "name": "omp-MySQL",
+      "version": "1.1.0",
+      "kind": "component",
+      "binary": "omp-mysql.so",
+      "include": "omp-mysql.inc",
+      "description": "MySQL/MariaDB database component for open.mp (clean-room, TLS via OpenSSL).",
+      "author": "Xyranaut (Mac Andreas)",
+      "license": "MIT",
+      "homepage": "https://github.com/Mac-Andreas/omp-MySQL",
+      "requires": ["libc++_shared.so"]
+    },
+    {
       "id": "filemanager",
       "name": "FileManager",
       "version": "1.0.0",

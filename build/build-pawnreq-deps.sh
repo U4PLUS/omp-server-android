@@ -115,6 +115,16 @@ else
   log "openssl 已完成，跳过"
 fi
 
+# 只构建 zlib + openssl 供其它组件（如 mysql）使用时提前退出，跳过 boost/cpprest
+if [ "${PAWNREQ_ONLY_OPENSSL:-0}" = "1" ]; then
+  [ -f "$DEPS/zlib-install/lib/libz.a" ] && [ -f "$DEPS/openssl/libssl.a" ] \
+    || fail "PAWNREQ_ONLY_OPENSSL=1 但 zlib/openssl 尚未就绪"
+  log "PAWNREQ_ONLY_OPENSSL=1：仅需 zlib + openssl，跳过 boost/cpprestsdk"
+  echo "OMP_PLUGIN_DEPS=$DEPS"
+  echo "OMP_PLUGIN_OPENSSL=$DEPS/openssl"
+  exit 0
+fi
+
 # =============================================================================
 # 3) boost 1.78.0（静态：system/thread/chrono/filesystem/atomic/random/date_time/regex）
 #    直接在 $DEPS/boost_1_78_0 原地构建，产物落到 $DEPS/boost_1_78_0/stage/lib，
