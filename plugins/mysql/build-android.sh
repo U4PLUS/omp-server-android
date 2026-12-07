@@ -41,6 +41,28 @@ else
   log "源码已存在，跳过 clone"
 fi
 
+# ---- 1.5) 修补 Pawn 的 sclinux.h：bionic 不提供 __BYTE_ORDER ----
+SCLINUX="$REPO/pawn/source/linux/sclinux.h"
+if [ -f "$SCLINUX" ] && ! grep -q OMP_ANDROID_BYTE_ORDER "$SCLINUX"; then
+  log "patch sclinux.h：补 __BYTE_ORDER/__LITTLE_ENDIAN"
+  _tmp="$SCLINUX.omptmp"
+  {
+    echo '/* OMP_ANDROID_BYTE_ORDER: bionic 不定义 __BYTE_ORDER，显式补小端 */'
+    echo '#if defined(__ANDROID__)'
+    echo '#  if !defined(__BYTE_ORDER)'
+    echo '#    define __BYTE_ORDER 1234'
+    echo '#  endif'
+    echo '#  if !defined(__LITTLE_ENDIAN)'
+    echo '#    define __LITTLE_ENDIAN 1234'
+    echo '#  endif'
+    echo '#  if !defined(__BIG_ENDIAN)'
+    echo '#    define __BIG_ENDIAN 4321'
+    echo '#  endif'
+    echo '#endif'
+    cat "$SCLINUX"
+  } > "$_tmp" && mv "$_tmp" "$SCLINUX"
+fi
+
 # ---- 2) CMake 配置（NDK 工具链 + 静态 OpenSSL） ----
 # 注意：上游 CMakeLists 会强制 WITH_SSL=OPENSSL / WITH_CURL=OFF / ZSTD=OFF，
 # 并把 MariaDB Connector/C 静态链入，因此产物除 libc++_shared 外自包含。
