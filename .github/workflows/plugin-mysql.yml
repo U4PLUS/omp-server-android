@@ -68,9 +68,10 @@ jobs:
           # libpawnc.so 在 tarball 的 lib/ 下（与 bin/ 同级），需加入动态库搜索路径
           PCLIB="$(dirname "$(find /tmp/pawnc -name 'libpawnc.so*' | head -1)")"
           export LD_LIBRARY_PATH="$PCLIB:$(dirname "$PC"):${LD_LIBRARY_PATH:-}"
+          # pawncc 的 -i/-o 必须紧贴路径（写成 "-i path" 会把路径当成源码文件）
           "$PC" tests/pawn/mysql_test.pwn \
-            -i android-app/assets/server/pawncc/include \
-            -o plugins/mysql/mysql_test.amx
+            -i"$PWD/android-app/assets/server/pawncc/include" \
+            -o"$PWD/plugins/mysql/mysql_test.amx"
           ls -l plugins/mysql/mysql_test.amx
 
       - uses: actions/upload-artifact@v4
