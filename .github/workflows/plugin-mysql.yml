@@ -67,8 +67,8 @@ jobs:
           echo "pawncc: $PC"
           "$PC" tests/pawn/mysql_test.pwn \
             -i android-app/assets/server/pawncc/include \
-            -o /tmp/mysql_test.amx
-          ls -l /tmp/mysql_test.amx
+            -o plugins/mysql/mysql_test.amx
+          ls -l plugins/mysql/mysql_test.amx
 
       - uses: actions/upload-artifact@v4
         with:
@@ -76,5 +76,5 @@ jobs:
           path: |
             plugins/mysql/omp-mysql.so
             plugins/mysql/omp-mysql.inc
-            /tmp/mysql_test.amx
+            plugins/mysql/mysql_test.amx
           retention-days: 7
