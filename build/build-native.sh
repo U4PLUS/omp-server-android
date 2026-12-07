@@ -179,6 +179,8 @@ for pdir in "$PLUGINS_DIR"/*/; do
   mkdir -p "$pout"
   find "$pdir" -maxdepth 3 -name '*.so' -newermt '-10 minutes' \
     -exec cp {} "$pout/" \; 2>/dev/null || true
+  # 组件附带的 Pawn 头文件（如 omp-mysql.inc），随资源包一起分发
+  find "$pdir" -maxdepth 2 -name '*.inc' -exec cp {} "$pout/" \; 2>/dev/null || true
   echo "    已打包: $pout/  ($(ls "$pout" 2>/dev/null | wc -l) 个文件)"
 done
 

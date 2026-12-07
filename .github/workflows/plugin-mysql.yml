@@ -10,6 +10,7 @@ permissions:
 env:
   NDK_VERSION: 27.2.12479018
   DEPS: ${{ github.workspace }}/build/mysql-deps
+  OMP_TOOLCHAIN_FILE: ${{ github.workspace }}/build/toolchain-arm64.cmake
 
 jobs:
   build:
