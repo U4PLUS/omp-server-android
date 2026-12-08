@@ -21,16 +21,19 @@ object Resources {
 
     const val REPO = "U4PLUS/omp-server-android"
     const val TAG = "packages"
-    private const val MIRROR = "https://ghfast.top/"
+    // 加速镜像（按实测速度排序），最后再试直连。
+    private val MIRRORS = listOf("https://gh-proxy.org/", "https://ghfast.top/")
 
     /** GitHub 直链（catalog 与资源包都从这里取）。 */
     private fun releaseUrl(path: String): String =
         "https://github.com/$REPO/releases/download/$TAG/$path"
 
-    /** 先走加速镜像，失败再直连；末尾时间戳绕过镜像缓存。 */
+    /** 先走加速镜像（按顺序），最后直连；末尾时间戳绕过镜像缓存。 */
     private fun sources(path: String): List<String> {
         val bust = "?t=" + System.currentTimeMillis()
-        return listOf(MIRROR + releaseUrl(path) + bust, releaseUrl(path) + bust)
+        val out = ArrayList<String>(MIRRORS.size + 1)
+        for (m in MIRRORS + "") out.add(m + releaseUrl(path) + bust)
+        return out
     }
 
     val pool = Executors.newFixedThreadPool(2)

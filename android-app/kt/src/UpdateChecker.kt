@@ -36,17 +36,21 @@ object UpdateChecker {
     private const val PREFS = "omp_prefs"
     private const val KEY_LAST_CHECK = "update_last_check"
     private const val KEY_IGNORED = "update_ignored_code"
-    private const val MIRROR = "https://ghfast.top/"
+    // 加速镜像（按实测速度排序）；最后再试直连。
+    private val MIRRORS = listOf("https://gh-proxy.org/", "https://ghfast.top/")
     private const val REPO = "U4PLUS/omp-server-android"
 
     // 优先正式 Release（/releases/latest），没有正式版时回退到持续更新的预发布。
     // 带时间戳绕过加速镜像缓存：否则刚发布的版本可能几分钟内仍读到旧的 version.json。
     private fun sources(): Array<String> {
         val bust = "?t=" + System.currentTimeMillis()
-        return arrayOf(
-            MIRROR + "https://github.com/" + REPO + "/releases/latest/download/version.json" + bust,
-            MIRROR + "https://github.com/" + REPO + "/releases/download/pre-release/version.json" + bust
+        val endpoints = listOf(
+            "https://github.com/" + REPO + "/releases/latest/download/version.json",
+            "https://github.com/" + REPO + "/releases/download/pre-release/version.json"
         )
+        val out = ArrayList<String>()
+        for (m in MIRRORS + "") for (e in endpoints) out.add(m + e + bust)
+        return out.toTypedArray()
     }
 
     private val pool = Executors.newSingleThreadExecutor()
@@ -153,7 +157,7 @@ object UpdateChecker {
             var conn: HttpURLConnection? = null
             try {
                 var url = info.apkUrl
-                if (useMirror && url.startsWith("https://github.com/")) url = MIRROR + url
+                if (useMirror && url.startsWith("https://github.com/")) url = MIRRORS[0] + url
                 // 加时间戳绕过加速节点缓存，否则刚发布的版本可能仍下载到旧 APK（sha256 校验会失败）
                 url += (if (url.contains("?")) "&" else "?") + "t=" + System.currentTimeMillis()
                 conn = (URL(url).openConnection() as HttpURLConnection).apply {
