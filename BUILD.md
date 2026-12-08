@@ -217,7 +217,9 @@ pawncc/include/YSI_Coding/... # Pawn 库（保留原目录层级）
 
 例：`mysql-1.1.0.zip` → `components/omp-mysql.so` + `pawncc/include/omp-mysql.inc`；
 `pawn-requests-0.8.7.zip` → `plugins/requests.so` + 4 个头文件；
-`ysi-5.10.0006.zip` → `pawncc/include/YSI*/**.inc`（445 个文件）。
+`ysi-5.10.0006.zip` → `pawncc/include/YSI*/**.inc`（445 个文件，保留目录层级）；
+平铺库（`pawn-json`、`pawn-errors`、`amx-asm`）→ 直接落 `pawncc/include/<name>.inc`，
+catalog 的 `files` 是逐个文件路径，卸载时不会误删整个 `pawncc/include/`。
 
 zip 里不放 `manifest.json`，所有元数据统一在 `catalog.json`，避免解压后在
 服务器目录留下无用文件。
@@ -231,7 +233,7 @@ zip 里不放 `manifest.json`，所有元数据统一在 `catalog.json`，避免
   "coreVersion": "1.6.7",
   "abi": "arm64-v8a",
   "commit": "<git sha>",
-  "count": 8,
+  "count": 11,
   "packages": [
     {
       "id": "mysql",
@@ -262,6 +264,16 @@ zip 里不放 `manifest.json`，所有元数据统一在 `catalog.json`，避免
       "binary": "",
       "files": ["pawncc/include/YSI_Coding", "pawncc/include/YSI_Core", "..."],
       "size": 1340332
+    },
+    {
+      "id": "pawn-json",
+      "name": "pawn-json JSON 库",
+      "version": "1.4.1",
+      "kind": "library",
+      "installTo": "pawncc/include",
+      "binary": "",
+      "files": ["pawncc/include/json.inc", "pawncc/include/pawn_json_version.inc"],
+      "size": 2935
     }
   ]
 }

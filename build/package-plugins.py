@@ -80,6 +80,14 @@ def pack_library(pkg, bundle, outdir, reg, built_at, commit):
         return None
     pairs = []          # (绝对路径, zip 内路径)
     tops = []
+    flat = bool(pkg.get("flat"))
+    if flat:
+        # 根目录平铺的库（json.inc / errors.inc / amx_assembly 的 24 个 .inc）：
+        # 只收根级文件，卸载清单精确到每个文件，绝不整目录删 pawncc/include。
+        for fn in sorted(os.listdir(src_root)):
+            ap = os.path.join(src_root, fn)
+            if os.path.isfile(ap) and fn.endswith(".inc"):
+                pairs.append((ap, "pawncc/include/" + fn))
     for top in trees:
         d = os.path.join(src_root, top)
         if not os.path.isdir(d):
@@ -110,7 +118,7 @@ def pack_library(pkg, bundle, outdir, reg, built_at, commit):
         for ap, rel in pairs:
             z.write(ap, rel)
 
-    files = [f"pawncc/include/{t}" for t in tops]
+    files = sorted({rel for _, rel in pairs}) if flat else [f"pawncc/include/{t}" for t in tops]
     entry = {
         "schema": SCHEMA,
         "id": pid,

@@ -47,13 +47,17 @@ def main():
             bad = z.testzip()
 
         if e["kind"] == "library":
-            dirs = [d.rstrip("/") for d in (e.get("files") or [])]
-            missing = []
+            # files 有两种写法：目录前缀（YSI 这类多目录库）或具体文件（平铺库）
+            ents = [d.rstrip("/") for d in (e.get("files") or [])]
+            dirs = [d for d in ents if not d.endswith(".inc")]
+            files = [d for d in ents if d.endswith(".inc")]
+            missing = [f for f in files if f not in names]
             for d in dirs:
                 prefix = d + "/"
                 if not any(n.startswith(prefix) and n.endswith(".inc") for n in names):
                     missing.append(d)
-            extra = [n for n in names if not any(n.startswith(d + "/") for d in dirs)]
+            extra = [n for n in names
+                     if n not in files and not any(n.startswith(d + "/") for d in dirs)]
         else:
             incs = e.get("includes") or ([e["include"]] if e.get("include") else [])
             need = ["%s/%s" % (e["installTo"], e["binary"])] + \

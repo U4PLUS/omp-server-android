@@ -85,6 +85,7 @@ jobs:
       - name: 获取 YSI 头文件库 (Pawn 库资源)
         run: |
           bash build/fetch-ysi.sh stage/components-bundle
+          bash build/fetch-pawnlibs.sh stage/components-bundle
           find stage/components-bundle/pawnlibs -maxdepth 2 -type d 2>/dev/null | sort || true
 
       - name: 重新打包统一资源包 (catalog + 目录结构 zip)

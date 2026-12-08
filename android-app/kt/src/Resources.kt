@@ -136,9 +136,9 @@ object Resources {
         return null
     }
 
-    /** 判断产物是否在磁盘上：库看目录，组件/插件看二进制。 */
+    /** 判断产物是否在磁盘上：库看文件或目录，组件/插件看二进制。 */
     private fun present(serverDir: File, p: Pkg): Boolean =
-        if (p.isLibrary) p.expectedFiles.any { File(serverDir, it).isDirectory }
+        if (p.isLibrary) p.expectedFiles.any { File(serverDir, it).exists() }
         else p.binary.isNotEmpty() && File(serverDir, p.binaryPath).isFile
 
     /** 有版本记录且与索引不一致时才算有更新；版本未知时不提示更新。 */
@@ -443,7 +443,14 @@ object Resources {
                 addAll(p.expectedFiles)
             }
             var removed = 0
-            for (rel in files) {
+            // 只允许删具体产物；顶层目录（pawncc/include 等）绝不整目录删
+            val protectedDirs = setOf(
+                "components", "plugins", "pawncc", "pawncc/include", "libs",
+                "filterscripts", "gamemodes", "scriptfiles", "npcmodes"
+            )
+            for (raw in files) {
+                val rel = raw.replace('\\', '/').trim('/')
+                if (rel.isEmpty() || rel in protectedDirs) continue
                 val f = File(serverDir, rel)
                 if (!f.canonicalPath.startsWith(serverDir.canonicalPath + File.separator)) continue
                 if (f.isDirectory) {
