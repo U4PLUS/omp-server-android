@@ -121,8 +121,14 @@ if [ ! -f "$BULLET/lib/libBulletDynamics.a" ] && [ -f "$BULLET/lib64/libBulletDy
 fi
 [ -f "$BULLET/lib/libBulletDynamics.a" ] || { echo "错误: Bullet 静态库未生成" >&2; exit 1; }
 
-BULLET_INC="$(dirname "$(find "$BULLET/include" -name btBulletDynamicsCommon.h | head -1)")"
-[ -d "$BULLET_INC" ] || { echo "错误: 找不到 Bullet 头文件" >&2; exit 1; }
+# Bullet 安装后的头文件根是 <prefix>/include/bullet（内部用 bullet/... 前缀互相包含），
+# 不能只把 BulletDynamics 子目录加进 -I，否则 btBulletCollisionCommon.h 找不到。
+BULLET_INC="$BULLET/include/bullet"
+[ -f "$BULLET_INC/btBulletDynamicsCommon.h" ] || {
+  # 兼容老版本 Bullet 把三个库的头平铺在 include/ 根下的布局
+  BULLET_INC="$(dirname "$(find "$BULLET/include" -name btBulletDynamicsCommon.h | head -1)")"
+}
+[ -f "$BULLET_INC/btBulletDynamicsCommon.h" ] || { echo "错误: 找不到 Bullet 头文件（$BULLET/include）" >&2; exit 1; }
 
 # ---- 3) 直接编译插件（上游 CMakeLists 硬编码 -m32，不适合 Android）----
 log "编译 colandreas.so"
