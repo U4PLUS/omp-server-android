@@ -151,7 +151,12 @@ class MainActivity : Activity() {
     private var logCfgEnable = true
     private var logCfgFile = "log.txt"
     private var logCfgStamp = -1L
-    private val pages = arrayOfNulls<View>(4)
+    private val pages = arrayOfNulls<View>(5)
+    private var resListBox: LinearLayout? = null
+    private var resStatusText: TextView? = null
+    private var resCatalog: Resources.Catalog? = null
+    private var resFilter = 0
+    private var resBusy = false
     private var ticking = false
     private var shownPage = -1
     private val handler = Handler(Looper.getMainLooper())
@@ -266,7 +271,8 @@ class MainActivity : Activity() {
             Triple("ic_server", L.t("tab_server"), 0),
             Triple("ic_edit", L.t("tab_config"), 1),
             Triple("ic_folder", L.t("tab_files"), 2),
-            Triple("ic_settings", L.t("tab_settings"), 3)
+            Triple("ic_cloud", L.t("tab_resources"), 3),
+            Triple("ic_settings", L.t("tab_settings"), 4)
         )
         for ((iconName, label, idx) in items) {
             val item = LinearLayout(this).apply {
@@ -305,13 +311,14 @@ class MainActivity : Activity() {
         if (i == shownPage) return
         shownPage = i
         currentPage = i
-        val titles = arrayOf(L.t("tab_server"), L.t("tab_config"), L.t("tab_files"), L.t("tab_settings"))
+        val titles = arrayOf(L.t("tab_server"), L.t("tab_config"), L.t("tab_files"), L.t("tab_resources"), L.t("tab_settings"))
         topTitle.text = titles.getOrElse(i) { "" }
         val page: View = pages[i] ?: run {
             val built: View = when (i) {
                 0 -> buildServerPage()
                 1 -> buildConfigPage()
                 2 -> buildFilesPage()
+                3 -> buildResourcesPage()
                 else -> buildSettingsPage()
             }
             pages[i] = built
@@ -1560,6 +1567,241 @@ class MainActivity : Activity() {
         scroll.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         page.addView(scroll)
         return page
+    }
+
+    // ---------- 资源页（GitHub 索引 + 在线安装） ----------
+    private fun buildResourcesPage(): LinearLayout {
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(4), dp(16), dp(6))
+        }
+
+        // 顶部：索引状态 + 刷新
+        val head = card(containerC(), 20, 14).apply { layoutParams = lp(marginBottom = 10) }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        row.addView(ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(10) }
+            setImageDrawable(loadIcon("ic_cloud"))
+            setColorFilter(accentC(), PorterDuff.Mode.SRC_IN)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        })
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        resStatusText = tv(L.t("res_loading"), 13f, textC(), true)
+        col.addView(resStatusText)
+        col.addView(tv(L.t("res_source_hint"), 11f, dimC()).apply { setPadding(0, dp(3), 0, 0) })
+        row.addView(col)
+        row.addView(iconButton("ic_refresh", dimC()) { loadResources() })
+        head.addView(row)
+        page.addView(head)
+
+        // 筛选 chips
+        val chipRow = LinearLayout(this).apply { layoutParams = lp(marginBottom = 10) }
+        val chips = mutableListOf<TextView>()
+        fun styleChip(c: TextView, on: Boolean) {
+            c.setTextColor(if (on) onSecondaryContainer() else dimC())
+            c.background = if (on) {
+                rippleBg(onSecondaryContainer(), rounded(secondaryContainer(), 999), rounded(Color.WHITE, 999))
+            } else {
+                rippleBg(accentC(), rounded(Color.TRANSPARENT, 999, 1f, outlineC()), rounded(Color.WHITE, 999))
+            }
+        }
+        val labels = listOf(L.t("res_all"), L.t("res_components"), L.t("res_plugins"))
+        labels.forEachIndexed { idx, label ->
+            val c = chip(label, resFilter == idx) {
+                resFilter = idx
+                chips.forEachIndexed { j, v -> styleChip(v, j == idx) }
+                renderResources()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)
+                ).apply { marginEnd = dp(8) }
+            }
+            chips.add(c)
+            chipRow.addView(c)
+        }
+        page.addView(chipRow)
+
+        // 列表
+        val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        resListBox = listBox
+        val sc = ScrollView(this)
+        sc.addView(listBox)
+        sc.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        page.addView(sc)
+
+        page.addView(tv(L.t("res_restart_hint"), 11f, dimC()).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        })
+
+        loadResources()
+        return page
+    }
+
+    private fun loadResources() {
+        val st = resStatusText ?: return
+        st.text = L.t("res_loading")
+        resListBox?.removeAllViews()
+        Resources.pool.execute {
+            val (cat, cached) = Resources.fetchCatalog(this@MainActivity)
+            handler.post {
+                if (cat == null) {
+                    st.text = L.t("res_fail")
+                    return@post
+                }
+                resCatalog = cat
+                val base = L.t("res_loaded").replace("%s", cat.packages.size.toString())
+                st.text = base +
+                    (if (cached) L.t("res_cached") else "") +
+                    (if (cat.commit.isNotEmpty()) " · " + cat.commit.take(7) else "")
+                renderResources()
+            }
+        }
+    }
+
+    private fun renderResources() {
+        val box = resListBox ?: return
+        box.removeAllViews()
+        val cat = resCatalog
+        if (cat == null || cat.packages.isEmpty()) {
+            box.addView(tv(L.t("res_empty"), 12f, dimC()).apply { setPadding(dp(4), dp(12), dp(4), dp(12)) })
+            return
+        }
+        val list = cat.packages.filter {
+            when (resFilter) {
+                1 -> it.isComponent
+                2 -> !it.isComponent
+                else -> true
+            }
+        }
+        for (p in list) box.addView(pkgCard(p))
+    }
+
+    private fun pkgCard(p: Resources.Pkg): LinearLayout {
+        val installed = Resources.installedVersion(this, serverDir, p)
+        val hasUpdate = installed != null && installed != p.version
+        val c = card(containerC(), 20, 14).apply { layoutParams = lp(marginBottom = 10) }
+
+        val headRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        headRow.addView(tv(p.name, 15f, textC(), true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        headRow.addView(TextView(this).apply {
+            text = if (p.isComponent) L.t("res_components") else L.t("res_plugins")
+            textSize = 10f
+            setTextColor(onSecondaryContainer())
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            background = rounded(secondaryContainer(), 999)
+        })
+        c.addView(headRow)
+
+        val meta = StringBuilder("v").append(p.version)
+        if (p.size > 0) meta.append(" · ").append(Resources.humanSize(p.size))
+        if (p.abi.isNotEmpty()) meta.append(" · ").append(p.abi)
+        c.addView(tv(meta.toString(), 11f, dimC()).apply { setPadding(0, dp(4), 0, 0) })
+
+        if (p.description.isNotEmpty()) {
+            c.addView(tv(p.description, 12f, dimC()).apply {
+                setPadding(0, dp(6), 0, 0)
+                maxLines = 3
+                ellipsize = TextUtils.TruncateAt.END
+            })
+        }
+
+        if (installed != null) {
+            val tag = if (hasUpdate) {
+                L.t("res_installed") + " v" + installed
+            } else {
+                L.t("res_installed") + " v" + installed + " ✓"
+            }
+            c.addView(tv(tag, 11f, if (hasUpdate) amberC() else greenC(), true).apply {
+                setPadding(0, dp(6), 0, 0)
+            })
+        }
+
+        val progress = tv("", 11f, accentC(), true).apply {
+            visibility = View.GONE
+            setPadding(0, dp(6), 0, 0)
+        }
+        c.addView(progress)
+
+        val btns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        val label = when {
+            installed == null -> L.t("res_install")
+            hasUpdate -> L.t("res_update")
+            else -> L.t("res_reinstall")
+        }
+        val primary = actionButton(label, ButtonStyle.FILLED, "ic_download") { doInstall(p, progress) }
+        primary.layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+            .apply { if (installed != null) marginEnd = dp(8) }
+        btns.addView(primary)
+        if (installed != null) {
+            val rm = actionButton(L.t("res_uninstall"), ButtonStyle.OUTLINED) { confirmUninstall(p) }
+            rm.layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+            btns.addView(rm)
+        }
+        c.addView(btns)
+        return c
+    }
+
+    private fun doInstall(p: Resources.Pkg, progress: TextView) {
+        if (resBusy) {
+            dot(L.t("res_downloading"))
+            return
+        }
+        resBusy = true
+        progress.visibility = View.VISIBLE
+        progress.text = L.t("res_downloading") + " 0%"
+        Resources.pool.execute {
+            val r = Resources.downloadAndInstall(this@MainActivity, serverDir, p) { pct ->
+                handler.post { progress.text = L.t("res_downloading") + " " + pct + "%" }
+            }
+            handler.post {
+                resBusy = false
+                progress.visibility = View.GONE
+                when (r) {
+                    is Resources.Result.Ok -> {
+                        dot(r.message)
+                        renderResources()
+                    }
+                    is Resources.Result.Err -> dot("✗ " + r.message)
+                }
+            }
+        }
+    }
+
+    private fun confirmUninstall(p: Resources.Pkg) {
+        AlertDialog.Builder(this)
+            .setTitle(L.t("res_remove_title"))
+            .setMessage(L.t("res_remove_msg").replace("%s", p.name))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(L.t("res_uninstall")) { _, _ ->
+                Resources.pool.execute {
+                    val r = Resources.uninstall(this@MainActivity, serverDir, p)
+                    handler.post {
+                        when (r) {
+                            is Resources.Result.Ok -> {
+                                dot(r.message)
+                                renderResources()
+                            }
+                            is Resources.Result.Err -> dot("✗ " + r.message)
+                        }
+                    }
+                }
+            }
+            .show()
     }
 
     // ---------- UI 组件 ----------

@@ -12,6 +12,7 @@
 - 文件接口（MT 管理器可浏览/新建/上传/编译 pawncc）、内置 FTP（匿名，PORT/EPSV）
 - `plugins/` 目录自由添加 aarch64 SA-MP 插件（`config.json` → `pawn.legacy_plugins`）
 - **MySQL/MariaDB 组件**：omp-mysql 1.1.0，静态链接 MariaDB Connector/C + OpenSSL，强制 TLS（`components/`）
+- **资源页（Add-ons）**：APP 内从 GitHub Release 拉取 `catalog.json`，在线下载/校验/安装/卸载组件与插件（自动写入 `legacy_plugins`）
 - 深色/浅色主题、运行时长、服务器关闭自动清日志
 
 ## 目录结构
