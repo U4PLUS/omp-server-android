@@ -1,6 +1,7 @@
 package com.openmp.app
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -12,8 +13,8 @@ import java.util.zip.ZipInputStream
 
 /**
  * 资源市场数据层：从 GitHub Release 的 `packages` tag 拉取 catalog.json，
- * 下载统一格式的 zip（manifest.json + 二进制 + 可选 .inc），校验 sha256 后安装到
- * server/components、server/plugins、server/pawncc/include。
+ * 下载统一格式的 zip（服务器目录结构：components/、plugins/、pawncc/include/），
+ * 校验 sha256 后按目录结构落地到 server/。
  *
  * 所有耗时操作都在 [pool] 上执行；进度与结果回调由调用方 post 回主线程。
  */
@@ -21,6 +22,7 @@ object Resources {
 
     const val REPO = "U4PLUS/omp-server-android"
     const val TAG = "packages"
+
     // 加速镜像（按实测速度排序），最后再试直连。
     private val MIRRORS = listOf("https://gh-proxy.org/", "https://ghfast.top/")
 
@@ -36,6 +38,15 @@ object Resources {
         return out
     }
 
+    /** 直接对完整 URL 套镜像（catalog 里已给出 url 时使用）。 */
+    private fun sourcesForUrl(url: String): List<String> {
+        val bust = (if (url.contains("?")) "&" else "?") + "t=" + System.currentTimeMillis()
+        val out = ArrayList<String>(MIRRORS.size + 1)
+        for (m in MIRRORS) out.add(m + url + bust)
+        out.add(url + bust)
+        return out
+    }
+
     val pool = Executors.newFixedThreadPool(2)
 
     // ---------------------------------------------------------------- 数据模型
@@ -43,14 +54,16 @@ object Resources {
     data class Pkg(
         val id: String,
         val name: String,
+        val category: String,      // 展示分类（数据库 / 网络 / 工具 …）
         val version: String,
         val kind: String,          // component | plugin
         val abi: String,
         val binary: String,
         val installTo: String,     // components | plugins
         val include: String?,      // 可选 Pawn 头文件
-        val file: String,          // Release 资产名（下载用，如 mysql-1.1.0.zip）
-        val path: String,          // catalog 里的相对路径 components/xxx.zip（仅展示）
+        val files: List<String>,   // zip 内的服务器相对路径
+        val url: String,           // catalog 提供的完整下载链接
+        val file: String,          // Release 资产名（url 为空时回退）
         val size: Long,
         val sha256: String,
         val binarySha256: String,
@@ -62,41 +75,74 @@ object Resources {
         val coreVersion: String
     ) {
         val isComponent: Boolean get() = kind == "component"
+
+        /** 组件/插件的默认落盘路径。 */
+        val binaryPath: String get() = "$installTo/$binary"
+
+        /** zip 内应包含的全部文件；老索引没有 files 时按约定推导。 */
+        val expectedFiles: List<String>
+            get() = if (files.isNotEmpty()) files else listOfNotNull(
+                binaryPath,
+                include?.let { "pawncc/include/$it" }
+            )
     }
 
-    data class Catalog(val packages: List<Pkg>, val commit: String, val coreVersion: String)
+    data class Catalog(val packages: List<Pkg>, val commit: String, val coreVersion: String) {
+        val categories: List<String>
+            get() = packages.map { it.category }.filter { it.isNotEmpty() }.distinct()
+    }
+
+    /** 安装状态：version 为 null 表示磁盘上有文件但没有版本记录（如随 APK 预装）。 */
+    data class Installed(val version: String?, val files: List<String>) {
+        val known: Boolean get() = version != null
+    }
 
     // ---------------------------------------------------------------- 目录
 
-    fun componentsDir(serverDir: File) = File(serverDir, "components").apply { mkdirs() }
-    fun pluginsDir(serverDir: File) = File(serverDir, "plugins").apply { mkdirs() }
-    fun includeDir(serverDir: File) = File(serverDir, "pawncc/include").apply { mkdirs() }
+    private fun markerDir(serverDir: File) = File(serverDir, ".omp-packages")
 
-    fun installDir(serverDir: File, p: Pkg): File =
-        if (p.isComponent) componentsDir(serverDir) else pluginsDir(serverDir)
+    fun componentsDir(serverDir: File) = File(serverDir, "components")
+    fun pluginsDir(serverDir: File) = File(serverDir, "plugins")
+    fun includeDir(serverDir: File) = File(serverDir, "pawncc/include")
 
-    fun binaryFile(serverDir: File, p: Pkg): File =
-        File(installDir(serverDir, p), File(p.binary).name)
-
-    fun includeFile(serverDir: File, p: Pkg): File? =
-        p.include?.let { File(includeDir(serverDir), File(it).name) }
+    fun targetFile(serverDir: File, rel: String): File = File(serverDir, rel)
 
     // ---------------------------------------------------------------- 安装状态
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("omp_pkgs", Context.MODE_PRIVATE)
+    private fun markerFile(serverDir: File, p: Pkg) = File(markerDir(serverDir), p.id + ".json")
 
-    /** 已安装返回其版本号；未安装返回 null。二进制被外部删掉时按未安装处理。 */
-    fun installedVersion(ctx: Context, serverDir: File, p: Pkg): String? {
-        val v = prefs(ctx).getString("v_" + p.id, null) ?: return null
-        if (!binaryFile(serverDir, p).isFile) return null
-        return v
+    /**
+     * 检测是否已安装：
+     * 1) 有 `.omp-packages/<id>.json` 记录且二进制在磁盘上 → 已安装（版本已知）；
+     * 2) 无记录但按约定的组件/插件路径能找到二进制 → 已安装（版本未知，多为随 APK 预装）。
+     */
+    fun installed(serverDir: File, p: Pkg): Installed? {
+        val mf = markerFile(serverDir, p)
+        if (mf.isFile) {
+            try {
+                val o = JSONObject(mf.readText())
+                val ver = o.optString("version", "").ifEmpty { null }
+                val arr = o.optJSONArray("files")
+                val files = ArrayList<String>()
+                if (arr != null) for (i in 0 until arr.length()) files.add(arr.optString(i))
+                val list = files.ifEmpty { p.expectedFiles }
+                if (File(serverDir, p.binaryPath).isFile) return Installed(ver, list)
+            } catch (e: Exception) {
+                android.util.Log.d("OMP", "read marker ${p.id} failed: ${e.message}")
+            }
+        }
+        // 回退：磁盘上已有二进制（随包预装 / 旧版本安装），视为已安装
+        if (File(serverDir, p.binaryPath).isFile) {
+            val found = p.expectedFiles.filter { File(serverDir, it).isFile }
+            return Installed(null, found.ifEmpty { listOf(p.binaryPath) })
+        }
+        return null
     }
 
-    fun isInstalled(ctx: Context, serverDir: File, p: Pkg): Boolean =
-        installedVersion(ctx, serverDir, p) != null
-
-    fun hasUpdate(ctx: Context, serverDir: File, p: Pkg): Boolean {
-        val v = installedVersion(ctx, serverDir, p) ?: return false
+    /** 有版本记录且与索引不一致时才算有更新；版本未知时不提示更新。 */
+    fun hasUpdate(serverDir: File, p: Pkg): Boolean {
+        val ins = installed(serverDir, p) ?: return false
+        val v = ins.version ?: return false
         return v != p.version
     }
 
@@ -127,7 +173,6 @@ object Resources {
                 conn?.disconnect()
             }
         }
-        // 离线：读缓存
         return try {
             val f = cacheFile(ctx)
             if (f.isFile) parseCatalog(f.readText()) to true else null to false
@@ -148,18 +193,25 @@ object Resources {
             e.optJSONArray("requires")?.let { ra ->
                 for (j in 0 until ra.length()) req.add(ra.optString(j))
             }
+            val files = ArrayList<String>()
+            e.optJSONArray("files")?.let { fa ->
+                for (j in 0 until fa.length()) files.add(fa.optString(j))
+            }
+            val file = e.optString("file", "").ifEmpty { File(e.optString("path", "")).name }
             list.add(
                 Pkg(
                     id = e.optString("id", bin),
                     name = e.optString("name", e.optString("id", bin)),
+                    category = e.optString("category", ""),
                     version = e.optString("version", "?"),
                     kind = e.optString("kind", "component"),
                     abi = e.optString("abi", ""),
                     binary = File(bin).name,
                     installTo = e.optString("installTo", "components"),
                     include = e.optString("include", "").ifEmpty { null }?.let { File(it).name },
-                    file = e.optString("file", "").ifEmpty { File(e.optString("path", "")).name },
-                    path = e.optString("path", "components/" + e.optString("file", "")),
+                    files = files.filter { it.isNotEmpty() },
+                    url = e.optString("url", ""),
+                    file = file,
                     size = e.optLong("size", 0L),
                     sha256 = e.optString("sha256", ""),
                     binarySha256 = e.optString("binarySha256", ""),
@@ -180,7 +232,6 @@ object Resources {
 
     // ---------------------------------------------------------------- 下载 + 安装
 
-    /** 安装结果：成功时返回简短说明（含落地路径），失败返回错误文本。 */
     sealed class Result {
         data class Ok(val message: String) : Result()
         data class Err(val message: String) : Result()
@@ -195,7 +246,7 @@ object Resources {
         val zip = File(ctx.cacheDir, "pkg_${p.id}_${p.version}.zip")
         try {
             onProgress(0)
-            if (!download(p.file, zip, onProgress)) {
+            if (!download(p, zip, onProgress)) {
                 return Result.Err(L.t("res_err_download"))
             }
             if (p.sha256.isNotEmpty()) {
@@ -206,7 +257,9 @@ object Resources {
                 }
             }
             onProgress(100)
-            installZip(ctx, serverDir, p, zip)
+            val files = installZip(serverDir, p, zip)
+            writeMarker(serverDir, p, files)
+            if (!p.isComponent) registerLegacyPlugin(serverDir, p)
             return Result.Ok(L.t("res_ok_install").replace("%s", p.name))
         } catch (e: Exception) {
             return Result.Err((e.message ?: e.javaClass.simpleName))
@@ -215,8 +268,9 @@ object Resources {
         }
     }
 
-    private fun download(path: String, out: File, onProgress: (Int) -> Unit): Boolean {
-        for (src in sources(path)) {
+    private fun download(p: Pkg, out: File, onProgress: (Int) -> Unit): Boolean {
+        val urls = if (p.url.isNotEmpty()) sourcesForUrl(p.url) else sources(p.file)
+        for (src in urls) {
             var conn: HttpURLConnection? = null
             try {
                 conn = (URL(src).openConnection() as HttpURLConnection).apply {
@@ -254,42 +308,73 @@ object Resources {
         return false
     }
 
-    /** 解包并落地；zip 内为扁平结构（manifest.json / 二进制 / 可选 .inc）。 */
-    private fun installZip(ctx: Context, serverDir: File, p: Pkg, zip: File) {
+    /**
+     * 解包并落地。zip 内是服务器目录结构：
+     *   components/<bin>.so、plugins/<bin>.so、pawncc/include/<name>.inc
+     * 同时兼容老的扁平格式（只有二进制/头文件，按 catalog 的 installTo 推导）。
+     * 返回实际写入的相对路径列表。
+     */
+    private fun installZip(serverDir: File, p: Pkg, zip: File): List<String> {
+        val written = ArrayList<String>()
         var wroteBinary = false
-        var wroteInclude = false
         ZipInputStream(zip.inputStream().buffered()).use { zis ->
             while (true) {
                 val e = zis.nextEntry ?: break
-                if (e.isDirectory) continue
-                val name = File(e.name).name
-                when {
-                    name.equals("manifest.json", true) -> {
-                        // 只做校验，不落盘
-                        zis.readBytes()
-                    }
-                    name == p.binary || name.endsWith(".so") -> {
-                        val f = binaryFile(serverDir, p)
-                        f.parentFile?.mkdirs()
-                        FileOutputStream(f).use { zis.copyTo(it) }
-                        try { f.setReadable(true, false) } catch (ex: Exception) {}
-                        wroteBinary = true
-                    }
-                    name.endsWith(".inc", true) -> {
-                        val f = includeFile(serverDir, p) ?: File(includeDir(serverDir), name)
-                        f.parentFile?.mkdirs()
-                        FileOutputStream(f).use { zis.copyTo(it) }
-                        wroteInclude = true
-                    }
-                    // 其它文件忽略
+                if (e.isDirectory) { zis.closeEntry(); continue }
+                val raw = e.name.replace('\\', '/').trimStart('/')
+                val mapped = resolveEntryPath(raw, p)
+                if (mapped == null) { zis.closeEntry(); continue }
+                val rel = mapped
+                val f = File(serverDir, rel)
+                // 防目录穿越
+                if (!f.canonicalPath.startsWith(serverDir.canonicalPath + File.separator)) {
+                    zis.closeEntry()
+                    continue
                 }
+                f.parentFile?.mkdirs()
+                FileOutputStream(f).use { zis.copyTo(it) }
+                try { f.setReadable(true, false) } catch (ex: Exception) {}
+                written.add(rel)
+                if (f.name.endsWith(".so", true)) wroteBinary = true
                 zis.closeEntry()
             }
         }
         if (!wroteBinary) throw IllegalStateException(L.t("res_err_nobinary"))
-        if (!p.isComponent) registerLegacyPlugin(serverDir, p)
-        if (wroteInclude) { /* include 已落盘 */ }
-        prefs(ctx).edit().putString("v_" + p.id, p.version).apply()
+        return written
+    }
+
+    /** 把 zip 条目映射为服务器相对路径；返回 null 表示忽略该条目。 */
+    private fun resolveEntryPath(raw: String, p: Pkg): String? {
+        val name = File(raw).name
+        if (name.isEmpty()) return null
+        if (name.equals("manifest.json", true)) return null
+        // 已带目录结构：只允许 components/、plugins/、pawncc/ 三个根
+        val root = raw.substringBefore('/', "")
+        if (root == "components" || root == "plugins" || root == "pawncc") {
+            return if (name.endsWith(".so", true) || name.endsWith(".inc", true)) raw else null
+        }
+        // 扁平格式：按 catalog 推导落点
+        return when {
+            name.endsWith(".so", true) -> p.binaryPath
+            name.endsWith(".inc", true) -> "pawncc/include/$name"
+            else -> null
+        }
+    }
+
+    private fun writeMarker(serverDir: File, p: Pkg, files: List<String>) {
+        try {
+            markerDir(serverDir).mkdirs()
+            val o = JSONObject()
+            o.put("id", p.id)
+            o.put("version", p.version)
+            o.put("installedAt", System.currentTimeMillis())
+            val arr = JSONArray()
+            for (f in files) arr.put(f)
+            o.put("files", arr)
+            markerFile(serverDir, p).writeText(o.toString(2))
+        } catch (e: Exception) {
+            android.util.Log.d("OMP", "write marker ${p.id} failed: ${e.message}")
+        }
     }
 
     /** 传统插件需要写进 config.json 的 pawn.legacy_plugins（值为去掉 .so 的文件名）。 */
@@ -299,7 +384,7 @@ object Resources {
         try {
             val o = JSONObject(cfg.readText())
             val pawn = o.optJSONObject("pawn") ?: JSONObject().also { o.put("pawn", it) }
-            val arr = pawn.optJSONArray("legacy_plugins") ?: org.json.JSONArray().also { pawn.put("legacy_plugins", it) }
+            val arr = pawn.optJSONArray("legacy_plugins") ?: JSONArray().also { pawn.put("legacy_plugins", it) }
             val key = p.binary.removeSuffix(".so")
             var found = false
             for (i in 0 until arr.length()) if (arr.optString(i) == key) { found = true; break }
@@ -318,7 +403,7 @@ object Resources {
             val pawn = o.optJSONObject("pawn") ?: return
             val arr = pawn.optJSONArray("legacy_plugins") ?: return
             val key = p.binary.removeSuffix(".so")
-            val keep = org.json.JSONArray()
+            val keep = JSONArray()
             for (i in 0 until arr.length()) {
                 val v = arr.optString(i)
                 if (v != key) keep.put(v)
@@ -330,16 +415,24 @@ object Resources {
         }
     }
 
-    /** 卸载：删二进制与 .inc；插件同时从 config.json 移除。 */
+    /** 卸载：按安装记录删文件（含 .inc），插件同时从 config.json 移除。 */
     fun uninstall(ctx: Context, serverDir: File, p: Pkg): Result {
         return try {
-            val f = binaryFile(serverDir, p)
-            val existed = f.isFile
-            if (existed) f.delete()
-            includeFile(serverDir, p)?.let { if (it.isFile) it.delete() }
+            val ins = installed(serverDir, p)
+                ?: return Result.Err(L.t("res_err_notinstalled"))
+            val files = LinkedHashSet<String>().apply {
+                addAll(ins.files)
+                addAll(p.expectedFiles)
+            }
+            var removed = 0
+            for (rel in files) {
+                val f = File(serverDir, rel)
+                if (!f.canonicalPath.startsWith(serverDir.canonicalPath + File.separator)) continue
+                if (f.isFile && f.delete()) removed++
+            }
             if (!p.isComponent) unregisterLegacyPlugin(serverDir, p)
-            prefs(ctx).edit().remove("v_" + p.id).apply()
-            if (existed) Result.Ok(L.t("res_ok_uninstall").replace("%s", p.name))
+            try { markerFile(serverDir, p).delete() } catch (e: Exception) {}
+            if (removed > 0) Result.Ok(L.t("res_ok_uninstall").replace("%s", p.name))
             else Result.Err(L.t("res_err_notinstalled"))
         } catch (e: Exception) {
             Result.Err(e.message ?: e.javaClass.simpleName)

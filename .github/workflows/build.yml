@@ -170,7 +170,7 @@ jobs:
             done
           fi
 
-      - name: 打包统一资源包 (manifest + catalog)
+      - name: 打包统一资源包 (目录结构 + catalog)
         run: |
           cd "$GITHUB_WORKSPACE"
           python3 build/package-plugins.py components-bundle packages "$GITHUB_SHA"
@@ -194,7 +194,8 @@ jobs:
             统一格式的组件 / 插件资源包，配套 `catalog.json` 索引（供资源市场使用）。
             - `components/` — open.mp 原生组件，安装到 `server/components/`
             - `plugins/` — 传统 SA-MP 插件，安装到 `server/plugins/` 并写入 `pawn.legacy_plugins`
-            每个 zip 内含 `manifest.json` 与二进制；`catalog.json` 列出 id / kind / version / sha256。
+            每个 zip 内是服务器目录结构（`components/` 或 `plugins/` + 可选 `pawncc/include/`），解压即落地；
+            `catalog.json` 每条含 `name / category / description / url / sha256 / files`。
           files: |
             packages/catalog.json
             packages/components/*.zip

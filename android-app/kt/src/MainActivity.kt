@@ -25,9 +25,12 @@ import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.animation.DecelerateInterpolator
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -155,7 +158,10 @@ class MainActivity : Activity() {
     private var resListBox: LinearLayout? = null
     private var resStatusText: TextView? = null
     private var resCatalog: Resources.Catalog? = null
-    private var resFilter = 0
+    private var resFilter = 0            // 0 全部 / 1 组件 / 2 插件
+    private var resQuery = ""
+    private var resCatFilter: String? = null
+    private var resCatHost: LinearLayout? = null
     private var resBusy = false
     private var ticking = false
     private var shownPage = -1
@@ -1569,7 +1575,7 @@ class MainActivity : Activity() {
         return page
     }
 
-    // ---------- 资源页（GitHub 索引 + 在线安装） ----------
+    // ---------- 资源页（GitHub 索引 + 搜索/分类 + 在线安装） ----------
     private fun buildResourcesPage(): LinearLayout {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1594,38 +1600,61 @@ class MainActivity : Activity() {
         }
         resStatusText = tv(L.t("res_loading"), 13f, textC(), true)
         col.addView(resStatusText)
-        col.addView(tv(L.t("res_source_hint"), 11f, dimC()).apply { setPadding(0, dp(3), 0, 0) })
+        col.addView(tv(L.t("res_source_hint"), 10f, dimC()).apply { setPadding(0, dp(2), 0, 0) })
         row.addView(col)
         row.addView(iconButton("ic_refresh", dimC()) { loadResources() })
         head.addView(row)
         page.addView(head)
 
-        // 筛选 chips
-        val chipRow = LinearLayout(this).apply { layoutParams = lp(marginBottom = 10) }
-        val chips = mutableListOf<TextView>()
-        fun styleChip(c: TextView, on: Boolean) {
-            c.setTextColor(if (on) onSecondaryContainer() else dimC())
-            c.background = if (on) {
-                rippleBg(onSecondaryContainer(), rounded(secondaryContainer(), 999), rounded(Color.WHITE, 999))
-            } else {
-                rippleBg(accentC(), rounded(Color.TRANSPARENT, 999, 1f, outlineC()), rounded(Color.WHITE, 999))
-            }
+        // 搜索
+        val search = EditText(this).apply {
+            hint = L.t("res_search_hint")
+            setSingleLine(true)
+            textSize = 14f
+            setTextColor(textC())
+            setHintTextColor(dimC())
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            background = rounded(containerHighC(), 14)
+            layoutParams = lp(marginBottom = 8)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                    resQuery = s?.toString().orEmpty().trim().lowercase()
+                    renderResources()
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
         }
-        val labels = listOf(L.t("res_all"), L.t("res_components"), L.t("res_plugins"))
-        labels.forEachIndexed { idx, label ->
+        page.addView(search)
+
+        // 类型筛选：全部 / 组件 / 插件
+        val chipRow = LinearLayout(this).apply { layoutParams = lp(marginBottom = 8) }
+        val kindChips = mutableListOf<TextView>()
+        val kindLabels = listOf(L.t("res_all"), L.t("res_components"), L.t("res_plugins"))
+        kindLabels.forEachIndexed { idx, label ->
             val c = chip(label, resFilter == idx) {
                 resFilter = idx
-                chips.forEachIndexed { j, v -> styleChip(v, j == idx) }
+                kindChips.forEachIndexed { j, v -> styleResChip(v, j == idx) }
                 renderResources()
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)
                 ).apply { marginEnd = dp(8) }
             }
-            chips.add(c)
+            kindChips.add(c)
             chipRow.addView(c)
         }
         page.addView(chipRow)
+
+        // 分类筛选（横向滚动，索引加载后填充）
+        val catRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        resCatHost = catRow
+        val catScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = lp(marginBottom = 8)
+            addView(catRow)
+        }
+        page.addView(catScroll)
 
         // 列表
         val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1635,13 +1664,30 @@ class MainActivity : Activity() {
         sc.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         page.addView(sc)
 
-        page.addView(tv(L.t("res_restart_hint"), 11f, dimC()).apply {
+        page.addView(tv(L.t("res_restart_hint"), 10f, dimC()).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
+            setPadding(0, dp(6), 0, 0)
         })
 
         loadResources()
         return page
+    }
+
+    private fun styleResChip(c: TextView, on: Boolean) {
+        c.setTextColor(if (on) onSecondaryContainer() else dimC())
+        c.background = if (on) {
+            rippleBg(onSecondaryContainer(), rounded(secondaryContainer(), 999), rounded(Color.WHITE, 999))
+        } else {
+            rippleBg(accentC(), rounded(Color.TRANSPARENT, 999, 1f, outlineC()), rounded(Color.WHITE, 999))
+        }
+    }
+
+    private fun resBadge(text: String, bg: Int, fg: Int): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 10f
+        setTextColor(fg)
+        setPadding(dp(8), dp(3), dp(8), dp(3))
+        background = rounded(bg, 999)
     }
 
     private fun loadResources() {
@@ -1656,12 +1702,44 @@ class MainActivity : Activity() {
                     return@post
                 }
                 resCatalog = cat
-                val base = L.t("res_loaded").replace("%s", cat.packages.size.toString())
-                st.text = base +
-                    (if (cached) L.t("res_cached") else "") +
-                    (if (cat.commit.isNotEmpty()) " · " + cat.commit.take(7) else "")
+                renderCatChips()
+                updateResStatus(cached)
                 renderResources()
             }
+        }
+    }
+
+    private fun updateResStatus(cached: Boolean = false) {
+        val st = resStatusText ?: return
+        val cat = resCatalog ?: return
+        val installed = cat.packages.count { Resources.installed(serverDir, it) != null }
+        var text = L.t("res_loaded").replace("%s", cat.packages.size.toString())
+        if (installed > 0) text += " · " + L.t("res_installed_count").replace("%s", installed.toString())
+        if (cached) text += L.t("res_cached")
+        st.text = text
+    }
+
+    private fun renderCatChips() {
+        val host = resCatHost ?: return
+        host.removeAllViews()
+        val cats = resCatalog?.categories ?: emptyList()
+        if (cats.isEmpty()) return
+        val items = ArrayList<String?>()
+        items.add(null)
+        items.addAll(cats)
+        for (cat in items) {
+            val on = resCatFilter == cat
+            val label = cat ?: L.t("res_all_cats")
+            val c = chip(label, on) {
+                resCatFilter = cat
+                renderCatChips()
+                renderResources()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)
+                ).apply { marginEnd = dp(8) }
+            }
+            host.addView(c)
         }
     }
 
@@ -1673,19 +1751,31 @@ class MainActivity : Activity() {
             box.addView(tv(L.t("res_empty"), 12f, dimC()).apply { setPadding(dp(4), dp(12), dp(4), dp(12)) })
             return
         }
-        val list = cat.packages.filter {
-            when (resFilter) {
-                1 -> it.isComponent
-                2 -> !it.isComponent
+        val q = resQuery
+        val list = cat.packages.filter { p ->
+            val kindOk = when (resFilter) {
+                1 -> p.isComponent
+                2 -> !p.isComponent
                 else -> true
             }
+            val catOk = resCatFilter == null || p.category == resCatFilter
+            val qOk = q.isEmpty() ||
+                p.name.lowercase().contains(q) ||
+                p.id.lowercase().contains(q) ||
+                p.description.lowercase().contains(q) ||
+                p.category.lowercase().contains(q)
+            kindOk && catOk && qOk
+        }
+        if (list.isEmpty()) {
+            box.addView(tv(L.t("res_no_match"), 12f, dimC()).apply { setPadding(dp(4), dp(12), dp(4), dp(12)) })
+            return
         }
         for (p in list) box.addView(pkgCard(p))
     }
 
     private fun pkgCard(p: Resources.Pkg): LinearLayout {
-        val installed = Resources.installedVersion(this, serverDir, p)
-        val hasUpdate = installed != null && installed != p.version
+        val ins = Resources.installed(serverDir, p)
+        val outdated = Resources.hasUpdate(serverDir, p)
         val c = card(containerC(), 20, 14).apply { layoutParams = lp(marginBottom = 10) }
 
         val headRow = LinearLayout(this).apply {
@@ -1695,19 +1785,27 @@ class MainActivity : Activity() {
         headRow.addView(tv(p.name, 15f, textC(), true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        headRow.addView(TextView(this).apply {
-            text = if (p.isComponent) L.t("res_components") else L.t("res_plugins")
-            textSize = 10f
-            setTextColor(onSecondaryContainer())
-            setPadding(dp(8), dp(3), dp(8), dp(3))
-            background = rounded(secondaryContainer(), 999)
+        if (p.category.isNotEmpty()) {
+            headRow.addView(resBadge(p.category, secondaryContainer(), onSecondaryContainer()).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(6) }
+            })
+        }
+        headRow.addView(resBadge(
+            if (p.isComponent) L.t("res_components") else L.t("res_plugins"),
+            containerHighC(), dimC()
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(6) }
         })
         c.addView(headRow)
 
         val meta = StringBuilder("v").append(p.version)
         if (p.size > 0) meta.append(" · ").append(Resources.humanSize(p.size))
         if (p.abi.isNotEmpty()) meta.append(" · ").append(p.abi)
-        c.addView(tv(meta.toString(), 11f, dimC()).apply { setPadding(0, dp(4), 0, 0) })
+        c.addView(tv(meta.toString(), 11f, dimC()).apply { setPadding(0, dp(5), 0, 0) })
 
         if (p.description.isNotEmpty()) {
             c.addView(tv(p.description, 12f, dimC()).apply {
@@ -1717,15 +1815,30 @@ class MainActivity : Activity() {
             })
         }
 
-        if (installed != null) {
-            val tag = if (hasUpdate) {
-                L.t("res_installed") + " v" + installed
-            } else {
-                L.t("res_installed") + " v" + installed + " ✓"
-            }
-            c.addView(tv(tag, 11f, if (hasUpdate) amberC() else greenC(), true).apply {
+        // 包内含文件：明确告知 .so / .inc 各自落到哪里
+        val files = p.expectedFiles
+        if (files.isNotEmpty()) {
+            c.addView(tv(files.joinToString("\n") { "· $it" }, 10f, dimC()).apply {
                 setPadding(0, dp(6), 0, 0)
+                setLineSpacing(dp(2).toFloat(), 1f)
             })
+        }
+
+        // 已安装状态
+        if (ins != null) {
+            val label: String
+            val color: Int
+            if (outdated && ins.known) {
+                label = L.t("res_installed_v").replace("%s", ins.version ?: "") + " → v" + p.version
+                color = amberC()
+            } else if (ins.known) {
+                label = L.t("res_installed_v").replace("%s", ins.version ?: "")
+                color = greenC()
+            } else {
+                label = L.t("res_installed_unknown")
+                color = dimC()
+            }
+            c.addView(tv(label, 11f, color, true).apply { setPadding(0, dp(6), 0, 0) })
         }
 
         val progress = tv("", 11f, accentC(), true).apply {
@@ -1734,25 +1847,33 @@ class MainActivity : Activity() {
         }
         c.addView(progress)
 
+        // 已安装且为同版本时不再提供安装按钮，避免重复安装
+        val primaryLabel: String? = when {
+            ins == null -> L.t("res_install")
+            outdated -> L.t("res_update")
+            !ins.known -> L.t("res_update_to").replace("%s", p.version)
+            else -> null
+        }
         val btns = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(10), 0, 0)
         }
-        val label = when {
-            installed == null -> L.t("res_install")
-            hasUpdate -> L.t("res_update")
-            else -> L.t("res_reinstall")
+        if (primaryLabel != null) {
+            val primary = actionButton(
+                primaryLabel,
+                if (ins == null) ButtonStyle.FILLED else ButtonStyle.TONAL,
+                "ic_download"
+            ) { doInstall(p, progress) }
+            primary.layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+                .apply { if (ins != null) marginEnd = dp(8) }
+            btns.addView(primary)
         }
-        val primary = actionButton(label, ButtonStyle.FILLED, "ic_download") { doInstall(p, progress) }
-        primary.layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
-            .apply { if (installed != null) marginEnd = dp(8) }
-        btns.addView(primary)
-        if (installed != null) {
+        if (ins != null) {
             val rm = actionButton(L.t("res_uninstall"), ButtonStyle.OUTLINED) { confirmUninstall(p) }
             rm.layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
             btns.addView(rm)
         }
-        c.addView(btns)
+        if (btns.childCount > 0) c.addView(btns)
         return c
     }
 
@@ -1774,6 +1895,7 @@ class MainActivity : Activity() {
                 when (r) {
                     is Resources.Result.Ok -> {
                         dot(r.message)
+                        updateResStatus()
                         renderResources()
                     }
                     is Resources.Result.Err -> dot("✗ " + r.message)
@@ -1794,6 +1916,7 @@ class MainActivity : Activity() {
                         when (r) {
                             is Resources.Result.Ok -> {
                                 dot(r.message)
+                                updateResStatus()
                                 renderResources()
                             }
                             is Resources.Result.Err -> dot("✗ " + r.message)

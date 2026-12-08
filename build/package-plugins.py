@@ -14,9 +14,10 @@
   packages/plugins/<id>-<version>.zip      传统 SA-MP 插件
   packages/catalog.json                    资源市场索引
 
-每个 zip 内含:
-  manifest.json  元数据（id/kind/installTo/requires/sha256/...）
-  <binary>.so    二进制本体
+zip 内为「服务器目录结构」，解压即落地：
+  components/<binary>.so          组件
+  plugins/<binary>.so             传统插件
+  pawncc/include/<name>.inc       可选 Pawn 头文件
 """
 import hashlib
 import json
@@ -34,6 +35,14 @@ def sha256_file(path):
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def release_url(reg, file_name):
+    repo = reg.get("repo", "")
+    tag = reg.get("tag", "packages")
+    if not repo:
+        return ""
+    return f"https://github.com/{repo}/releases/download/{tag}/{file_name}"
 
 
 def main():
@@ -82,54 +91,60 @@ def main():
         bsha = sha256_file(src)
         bsize = os.path.getsize(src)
 
-        manifest = {
-            "schema": SCHEMA,
-            "id": pid,
-            "name": pkg["name"],
-            "version": version,
-            "kind": kind,
-            "abi": reg["abi"],
-            "binary": binary,
-            "installTo": install_to,
-            "legacyPluginsEntry": kind == "plugin",
-            "requires": pkg.get("requires", []),
-            "description": pkg["description"],
-            "author": pkg["author"],
-            "license": pkg["license"],
-            "homepage": pkg["homepage"],
-            "sha256": bsha,
-            "size": bsize,
-            "builtAt": built_at,
-            "coreVersion": reg["core"],
-            "source": commit,
-        }
+        # 可选随包分发的 Pawn 头文件（如 mysql 的 omp-mysql.inc）
+        inc_name = pkg.get("include")
+        inc_src = os.path.join(bundle, "plugins", pid, inc_name) if inc_name else None
+        if not (inc_src and os.path.isfile(inc_src)):
+            inc_name = None
+            inc_src = None
+
+        # zip 内路径 = 服务器目录结构
+        files = [f"{install_to}/{binary}"]
+        if inc_src:
+            files.append(f"pawncc/include/{inc_name}")
 
         subdir = os.path.join(outdir, install_to)
         os.makedirs(subdir, exist_ok=True)
         zip_name = f"{pid}-{version}.zip"
         zip_path = os.path.join(subdir, zip_name)
-        # 可选随包分发的 Pawn 头文件（如 mysql 的 omp-mysql.inc）
-        inc_name = pkg.get("include")
-        inc_src = os.path.join(bundle, "plugins", pid, inc_name) if inc_name else None
-        if not (inc_src and os.path.isfile(inc_src)):
-            inc_src = None
-        else:
-            manifest["include"] = inc_name
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-            z.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
-            z.write(src, binary)
-            if inc_src:
-                z.write(inc_src, inc_name)
+            for rel in files:
+                if rel.startswith("pawncc/include/"):
+                    z.write(inc_src, rel)
+                else:
+                    z.write(src, rel)
 
-        entry = dict(manifest)
-        # Release 资产是扁平命名：catalog 里用 basename，分类由 installTo 表达
-        entry["file"] = zip_name
-        entry["path"] = f"{install_to}/{zip_name}"
-        entry["sha256"] = sha256_file(zip_path)
-        entry["size"] = os.path.getsize(zip_path)
-        entry["binarySha256"] = bsha
+        entry = {
+            "schema": SCHEMA,
+            "id": pid,
+            "name": pkg["name"],
+            "version": version,
+            "kind": kind,
+            "category": pkg.get("category", ""),
+            "abi": reg["abi"],
+            "binary": binary,
+            "installTo": install_to,
+            "include": inc_name,
+            "legacyPluginsEntry": kind == "plugin",
+            "files": files,
+            "requires": pkg.get("requires", []),
+            "description": pkg["description"],
+            "author": pkg["author"],
+            "license": pkg["license"],
+            "homepage": pkg["homepage"],
+            "coreVersion": reg["core"],
+            "builtAt": built_at,
+            "source": commit,
+            "file": zip_name,
+            "path": f"{install_to}/{zip_name}",
+            "url": release_url(reg, zip_name),
+            "size": os.path.getsize(zip_path),
+            "sha256": sha256_file(zip_path),
+            "binarySize": bsize,
+            "binarySha256": bsha,
+        }
         entries.append(entry)
-        print(f"  {install_to}/{zip_name}  ({entry['size']} B)")
+        print(f"  {install_to}/{zip_name}  ({entry['size']} B)  -> {', '.join(files)}")
 
     packages = entries
     old_commit = ""

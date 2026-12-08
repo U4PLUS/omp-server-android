@@ -179,7 +179,14 @@ object L {
             "res_install_to" to "安装到",
             "res_version" to "版本",
             "res_restart_hint" to "安装 / 卸载后需重启服务器生效",
-            "res_source_hint" to "索引来自 GitHub Release（packages），下载自动校验 sha256"
+            "res_source_hint" to "索引来自 GitHub Release（packages），下载自动校验 sha256",
+            "res_search_hint" to "搜索名称、分类或介绍",
+            "res_all_cats" to "全部分类",
+            "res_update_to" to "更新到 v%s",
+            "res_installed_v" to "已安装 v%s",
+            "res_installed_unknown" to "磁盘已有（预装，版本未知）",
+            "res_installed_count" to "已装 %s",
+            "res_no_match" to "没有匹配的资源"
         ),
         "en" to mapOf(
             "tab_server" to "Server",
@@ -351,7 +358,14 @@ object L {
             "res_install_to" to "Installs to",
             "res_version" to "Version",
             "res_restart_hint" to "Restart the server after install / remove",
-            "res_source_hint" to "Index from GitHub Release (packages); downloads are sha256-verified"
+            "res_source_hint" to "Index from GitHub Release (packages); downloads are sha256-verified",
+            "res_search_hint" to "Search name, category or description",
+            "res_all_cats" to "All categories",
+            "res_update_to" to "Update to v%s",
+            "res_installed_v" to "Installed v%s",
+            "res_installed_unknown" to "On disk (preinstalled, version unknown)",
+            "res_installed_count" to "%s installed",
+            "res_no_match" to "No matching packages"
         )
     )
 }

@@ -3,7 +3,7 @@ name: plugin-release
 # 只构建「一个」插件/组件并发布到资源市场（滚动 tag packages）。
 # 用于单插件迭代：几分钟出包，不触发 build.yml 的全量 native（30–40 分钟）。
 #
-# 打包仍走统一的 build/package-plugins.py（manifest + catalog + sha256），
+# 打包仍走统一的 build/package-plugins.py（目录结构 zip + catalog + sha256），
 # 并用 --only/--catalog 只替换该条 catalog 记录，其余条目保持不变。
 
 on:
@@ -122,7 +122,7 @@ jobs:
           gh release download packages --pattern catalog.json --dir dl --clobber || true
           ls -l dl || true
 
-      - name: 打包（统一格式：manifest + catalog）
+      - name: 打包（目录结构 + catalog）
         env:
           PLUGIN: ${{ inputs.plugin }}
         run: |
@@ -147,10 +147,15 @@ jobs:
               with zipfile.ZipFile(p) as z:
                   names = z.namelist()
                   bad = z.testzip()
-              need = ["manifest.json", e["binary"]] + ([e["include"]] if e.get("include") else [])
+              need = ["%s/%s" % (e["installTo"], e["binary"])]
+              if e.get("include"):
+                  need.append("pawncc/include/" + e["include"])
               missing = [n for n in need if n not in names]
-              if bad or missing or any("/" in n for n in names):
-                  raise SystemExit("%s 格式错误: bad=%s missing=%s names=%s" % (e["id"], bad, missing, names))
+              extra = [n for n in names if n not in need]
+              root_ok = all(n.split("/")[0] in ("components", "plugins", "pawncc") for n in names)
+              if bad or missing or extra or not root_ok:
+                  raise SystemExit("%s 格式错误: bad=%s missing=%s extra=%s names=%s" % (
+                      e["id"], bad, missing, extra, names))
               print("  %-16s %-9s %-8s OK  %s" % (e["id"], e["kind"], e["version"], ",".join(names)))
           PY
 

@@ -200,15 +200,24 @@ packages/
 区分方式：`kind` 字段为 `component` 或 `plugin`，安装目录分别为
 `server/components/` 与 `server/plugins/`（后者还需写入 `pawn.legacy_plugins`）。
 
-每个 zip 内固定包含：
+每个 zip 内是**服务器目录结构**，解压到 `server/` 即完成安装：
 
 ```
-manifest.json   # id/name/version/kind/abi/installTo/requires/sha256/... include
-<binary>.so     # 二进制本体
-<name>.inc      # 可选：附带的 Pawn 头文件（如 omp-mysql.inc）
+components/<binary>.so        # 组件（kind=component）
+plugins/<binary>.so           # 传统插件（kind=plugin）
+pawncc/include/<name>.inc     # 可选：配套 Pawn 头文件（如 omp-mysql.inc）
 ```
 
-`catalog.json` 结构：
+例：`mysql-1.1.0.zip`
+```
+components/omp-mysql.so
+pawncc/include/omp-mysql.inc
+```
+
+zip 里不再放 `manifest.json`，所有元数据统一在 `catalog.json`，避免解压后在
+服务器目录留下无用文件。
+
+`catalog.json` 结构（资源市场直接消费）：
 
 ```json
 {
@@ -220,14 +229,32 @@ manifest.json   # id/name/version/kind/abi/installTo/requires/sha256/... include
   "count": 7,
   "packages": [
     {
-      "id": "streamer", "kind": "component", "version": "0.0.1",
-      "binary": "streamer.so", "installTo": "components",
-      "requires": [], "sha256": "<zip sha256>", "size": 123,
-      "file": "components/streamer-0.0.1.zip"
+      "id": "mysql",
+      "name": "omp-MySQL 数据库",
+      "category": "数据库",
+      "version": "1.1.0",
+      "kind": "component",
+      "description": "MySQL / MariaDB 数据库组件……",
+      "url": "https://github.com/U4PLUS/omp-server-android/releases/download/packages/mysql-1.1.0.zip",
+      "file": "mysql-1.1.0.zip",
+      "path": "components/mysql-1.1.0.zip",
+      "installTo": "components",
+      "binary": "omp-mysql.so",
+      "include": "omp-mysql.inc",
+      "files": ["components/omp-mysql.so", "pawncc/include/omp-mysql.inc"],
+      "requires": ["libc++_shared.so"],
+      "size": 1909788,
+      "sha256": "<zip sha256>",
+      "binarySha256": "<二进制 sha256>"
     }
   ]
 }
 ```
 
+字段用途：
+- `name` / `category` / `description` — 资源页展示（名称、分类、介绍）
+- `url` — 下载链接（APP 会先套加速镜像）
+- `files` — zip 内的相对路径，安装/卸载据此落盘与清理
+- `sha256` — zip 校验；`binarySha256` — 二进制校验
+
 元数据来源：`build/packages.json`；打包脚本：`build/package-plugins.py`。
-后续资源市场可直接读取 `catalog.json`，按 `kind` 分类展示、校验 `sha256` 后安装。
