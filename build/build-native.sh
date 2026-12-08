@@ -181,8 +181,10 @@ for pdir in "$PLUGINS_DIR"/*/; do
   find "$pdir" -maxdepth 3 -name '*.so' -newermt '-10 minutes' \
     -not -path '*/src/*' -not -path '*/build-*/*' \
     -exec cp {} "$pout/" \; 2>/dev/null || true
-  # 组件附带的 Pawn 头文件（如 omp-mysql.inc），随资源包一起分发
-  find "$pdir" -maxdepth 2 -name '*.inc' -exec cp {} "$pout/" \; 2>/dev/null || true
+  # 组件/插件附带的 Pawn 头文件（可能多个，部分位于上游 include/ 子目录），随资源包一起分发
+  find "$pdir" -name '*.inc' \
+    -not -path '*/src/*' -not -path '*/lib/*' -not -path '*/build-*/*' -not -path '*/.git/*' \
+    -exec cp {} "$pout/" \; 2>/dev/null || true
   echo "    已打包: $pout/  ($(ls "$pout" 2>/dev/null | wc -l) 个文件)"
 done
 

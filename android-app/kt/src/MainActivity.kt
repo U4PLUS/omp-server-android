@@ -30,7 +30,6 @@ import android.text.TextWatcher
 import android.view.animation.DecelerateInterpolator
 import android.view.ViewGroup
 import android.widget.EditText
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -158,10 +157,8 @@ class MainActivity : Activity() {
     private var resListBox: LinearLayout? = null
     private var resStatusText: TextView? = null
     private var resCatalog: Resources.Catalog? = null
-    private var resFilter = 0            // 0 全部 / 1 组件 / 2 插件
+    private var resFilter = 0            // 0 全部 / 1 插件 / 2 组件 / 3 Pawn 库
     private var resQuery = ""
-    private var resCatFilter: String? = null
-    private var resCatHost: LinearLayout? = null
     private var resBusy = false
     private var ticking = false
     private var shownPage = -1
@@ -1613,9 +1610,11 @@ class MainActivity : Activity() {
             textSize = 14f
             setTextColor(textC())
             setHintTextColor(dimC())
-            setPadding(dp(14), dp(9), dp(14), dp(9))
+            setPadding(dp(14), 0, dp(14), 0)
             background = rounded(containerHighC(), 14)
-            layoutParams = lp(marginBottom = 8)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(40)
+            ).apply { bottomMargin = dp(8) }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
@@ -1627,34 +1626,29 @@ class MainActivity : Activity() {
         }
         page.addView(search)
 
-        // 类型筛选：全部 / 组件 / 插件
-        val chipRow = LinearLayout(this).apply { layoutParams = lp(marginBottom = 8) }
+        // 类型筛选：全部 / 插件 / 组件 / Pawn 库
+        val chipRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = lp(marginBottom = 8)
+        }
         val kindChips = mutableListOf<TextView>()
-        val kindLabels = listOf(L.t("res_all"), L.t("res_components"), L.t("res_plugins"))
+        val kindLabels = listOf(L.t("res_all"), L.t("res_plugins"), L.t("res_components"), L.t("res_library"))
         kindLabels.forEachIndexed { idx, label ->
             val c = chip(label, resFilter == idx) {
                 resFilter = idx
                 kindChips.forEachIndexed { j, v -> styleResChip(v, j == idx) }
                 renderResources()
             }.apply {
+                textSize = 12f
+                setPadding(dp(12), 0, dp(12), 0)
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)
                 ).apply { marginEnd = dp(8) }
             }
             kindChips.add(c)
             chipRow.addView(c)
         }
         page.addView(chipRow)
-
-        // 分类筛选（横向滚动，索引加载后填充）
-        val catRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        resCatHost = catRow
-        val catScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            layoutParams = lp(marginBottom = 8)
-            addView(catRow)
-        }
-        page.addView(catScroll)
 
         // 列表
         val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1702,7 +1696,6 @@ class MainActivity : Activity() {
                     return@post
                 }
                 resCatalog = cat
-                renderCatChips()
                 updateResStatus(cached)
                 renderResources()
             }
@@ -1719,30 +1712,6 @@ class MainActivity : Activity() {
         st.text = text
     }
 
-    private fun renderCatChips() {
-        val host = resCatHost ?: return
-        host.removeAllViews()
-        val cats = resCatalog?.categories ?: emptyList()
-        if (cats.isEmpty()) return
-        val items = ArrayList<String?>()
-        items.add(null)
-        items.addAll(cats)
-        for (cat in items) {
-            val on = resCatFilter == cat
-            val label = cat ?: L.t("res_all_cats")
-            val c = chip(label, on) {
-                resCatFilter = cat
-                renderCatChips()
-                renderResources()
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)
-                ).apply { marginEnd = dp(8) }
-            }
-            host.addView(c)
-        }
-    }
-
     private fun renderResources() {
         val box = resListBox ?: return
         box.removeAllViews()
@@ -1754,17 +1723,16 @@ class MainActivity : Activity() {
         val q = resQuery
         val list = cat.packages.filter { p ->
             val kindOk = when (resFilter) {
-                1 -> p.isComponent
-                2 -> !p.isComponent
+                1 -> p.isPlugin
+                2 -> p.isComponent
+                3 -> p.isLibrary
                 else -> true
             }
-            val catOk = resCatFilter == null || p.category == resCatFilter
             val qOk = q.isEmpty() ||
                 p.name.lowercase().contains(q) ||
                 p.id.lowercase().contains(q) ||
-                p.description.lowercase().contains(q) ||
-                p.category.lowercase().contains(q)
-            kindOk && catOk && qOk
+                p.description.lowercase().contains(q)
+            kindOk && qOk
         }
         if (list.isEmpty()) {
             box.addView(tv(L.t("res_no_match"), 12f, dimC()).apply { setPadding(dp(4), dp(12), dp(4), dp(12)) })
@@ -1785,17 +1753,12 @@ class MainActivity : Activity() {
         headRow.addView(tv(p.name, 15f, textC(), true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        if (p.category.isNotEmpty()) {
-            headRow.addView(resBadge(p.category, secondaryContainer(), onSecondaryContainer()).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginStart = dp(6) }
-            })
+        val kindLabel = when {
+            p.isLibrary -> L.t("res_library")
+            p.isPlugin -> L.t("res_plugins")
+            else -> L.t("res_components")
         }
-        headRow.addView(resBadge(
-            if (p.isComponent) L.t("res_components") else L.t("res_plugins"),
-            containerHighC(), dimC()
-        ).apply {
+        headRow.addView(resBadge(kindLabel, secondaryContainer(), onSecondaryContainer()).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { marginStart = dp(6) }
@@ -1818,7 +1781,8 @@ class MainActivity : Activity() {
         // 包内含文件：明确告知 .so / .inc 各自落到哪里
         val files = p.expectedFiles
         if (files.isNotEmpty()) {
-            c.addView(tv(files.joinToString("\n") { "· $it" }, 10f, dimC()).apply {
+            val shown = if (p.isLibrary && files.size > 4) files.take(4) + listOf("… +${files.size - 4}") else files
+            c.addView(tv(shown.joinToString("\n") { "· $it" }, 10f, dimC()).apply {
                 setPadding(0, dp(6), 0, 0)
                 setLineSpacing(dp(2).toFloat(), 1f)
             })

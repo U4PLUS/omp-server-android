@@ -186,7 +186,9 @@ object L {
             "res_installed_v" to "已安装 v%s",
             "res_installed_unknown" to "磁盘已有（预装，版本未知）",
             "res_installed_count" to "已装 %s",
-            "res_no_match" to "没有匹配的资源"
+            "res_no_match" to "没有匹配的资源",
+            "res_library" to "Pawn库",
+            "res_err_nofiles" to "压缩包里没有任何 .inc 文件"
         ),
         "en" to mapOf(
             "tab_server" to "Server",
@@ -365,7 +367,9 @@ object L {
             "res_installed_v" to "Installed v%s",
             "res_installed_unknown" to "On disk (preinstalled, version unknown)",
             "res_installed_count" to "%s installed",
-            "res_no_match" to "No matching packages"
+            "res_no_match" to "No matching packages",
+            "res_library" to "Pawn libs",
+            "res_err_nofiles" to "No .inc files in the archive"
         )
     )
 }

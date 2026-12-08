@@ -72,41 +72,18 @@ jobs:
           echo "commit=$C" >> "$GITHUB_OUTPUT"
           echo "记录的 commit: $C"
 
+      - name: 获取 YSI 头文件库 (Pawn 库资源)
+        run: |
+          bash build/fetch-ysi.sh stage/components-bundle
+          find stage/components-bundle/pawnlibs -maxdepth 2 -type d 2>/dev/null | sort || true
+
       - name: 重新打包统一资源包 (catalog + 目录结构 zip)
         run: |
           set -e
           python3 build/package-plugins.py stage/components-bundle packages "${{ steps.src.outputs.commit }}"
 
       - name: 校验包格式
-        run: |
-          set -e
-          python3 - <<'PY'
-          import json, os, zipfile
-          cat = json.load(open("packages/catalog.json", encoding="utf-8"))
-          print("catalog: count=%d commit=%s core=%s abi=%s" % (
-              cat["count"], cat["commit"], cat["coreVersion"], cat["abi"]))
-          ok = True
-          for e in cat["packages"]:
-              zpath = os.path.join("packages", e["path"])
-              with zipfile.ZipFile(zpath) as z:
-                  names = z.namelist()
-                  bad = z.testzip()
-              need = ["%s/%s" % (e["installTo"], e["binary"])]
-              if e.get("include"):
-                  need.append("pawncc/include/" + e["include"])
-              missing = [n for n in need if n not in names]
-              extra = [n for n in names if n not in need]
-              root_ok = all(n.split("/")[0] in ("components", "plugins", "pawncc") for n in names)
-              if bad or missing or extra or not root_ok:
-                  ok = False
-              print("  %-16s %-9s %-8s %s  %s" % (
-                  e["id"], e["kind"], e["version"],
-                  "OK" if not (bad or missing or extra or not root_ok) else "BAD",
-                  ",".join(names)))
-              print("    url=%s" % e.get("url", ""))
-          if not ok:
-              raise SystemExit("资源包格式校验失败")
-          PY
+        run: python3 build/verify-packages.py packages --require-all
 
       - name: 发布资源市场包 (更新滚动 tag packages)
         uses: softprops/action-gh-release@v2
@@ -119,13 +96,16 @@ jobs:
             统一格式的组件 / 插件资源包，配套 `catalog.json` 索引（供资源市场使用）。
             - `components/` — open.mp 原生组件，安装到 `server/components/`
             - `plugins/` — 传统 SA-MP 插件，安装到 `server/plugins/` 并写入 `pawn.legacy_plugins`
+            - `pawncc/include/` — 纯 Pawn 库（如 YSI），安装到 `server/pawncc/include/`
             每个 zip 内是**服务器目录结构**，解压即落地：
             ```
             components/<binary>.so      或  plugins/<binary>.so
-            pawncc/include/<name>.inc   （可选的 Pawn 头文件）
+            pawncc/include/<name>.inc   （组件 / 插件附带的 Pawn 头文件，可多个）
+            pawncc/include/YSI_Coding/... （Pawn 库资源，保留子目录）
             ```
-            `catalog.json` 每条含 `name / category / description / url / sha256 / files`。
+            `catalog.json` 每条含 `name / kind / description / url / files / sha256`。
           files: |
             packages/catalog.json
             packages/components/*.zip
             packages/plugins/*.zip
+            packages/pawncc/include/*.zip

@@ -170,10 +170,20 @@ jobs:
             done
           fi
 
+      - name: 获取 YSI 头文件库 (Pawn 库资源)
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          bash build/fetch-ysi.sh components-bundle
+
       - name: 打包统一资源包 (目录结构 + catalog)
         run: |
           cd "$GITHUB_WORKSPACE"
           python3 build/package-plugins.py components-bundle packages "$GITHUB_SHA"
+
+      - name: 校验资源包格式
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          python3 build/verify-packages.py packages --require-all
 
       - name: 上传统一资源包
         uses: actions/upload-artifact@v4
@@ -191,15 +201,17 @@ jobs:
           prerelease: true
           make_latest: false
           body: |
-            统一格式的组件 / 插件资源包，配套 `catalog.json` 索引（供资源市场使用）。
+            统一格式的组件 / 插件 / Pawn 库资源包，配套 `catalog.json` 索引（供资源市场使用）。
             - `components/` — open.mp 原生组件，安装到 `server/components/`
             - `plugins/` — 传统 SA-MP 插件，安装到 `server/plugins/` 并写入 `pawn.legacy_plugins`
-            每个 zip 内是服务器目录结构（`components/` 或 `plugins/` + 可选 `pawncc/include/`），解压即落地；
-            `catalog.json` 每条含 `name / category / description / url / sha256 / files`。
+            - `pawncc/include/` — 纯 Pawn 库（YSI 等），安装到 `server/pawncc/include/`
+            每个 zip 内是服务器目录结构（`components/` / `plugins/` / `pawncc/include/`），解压即落地；
+            `catalog.json` 每条含 `name / kind / description / url / files / sha256`。
           files: |
             packages/catalog.json
             packages/components/*.zip
             packages/plugins/*.zip
+            packages/pawncc/include/*.zip
 
       - name: 上传核心 bundle
         uses: actions/upload-artifact@v4

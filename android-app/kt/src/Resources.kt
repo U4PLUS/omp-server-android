@@ -54,16 +54,15 @@ object Resources {
     data class Pkg(
         val id: String,
         val name: String,
-        val category: String,      // 展示分类（数据库 / 网络 / 工具 …）
         val version: String,
-        val kind: String,          // component | plugin
+        val kind: String,            // component | plugin | library
         val abi: String,
-        val binary: String,
-        val installTo: String,     // components | plugins
-        val include: String?,      // 可选 Pawn 头文件
-        val files: List<String>,   // zip 内的服务器相对路径
-        val url: String,           // catalog 提供的完整下载链接
-        val file: String,          // Release 资产名（url 为空时回退）
+        val binary: String,          // library 时为空
+        val installTo: String,       // components | plugins | pawncc/include
+        val includes: List<String>,  // 随包分发的 Pawn 头文件
+        val files: List<String>,     // zip 内的服务器相对路径（library 为目录）
+        val url: String,             // catalog 提供的完整下载链接
+        val file: String,            // Release 资产名（url 为空时回退）
         val size: Long,
         val sha256: String,
         val binarySha256: String,
@@ -75,22 +74,20 @@ object Resources {
         val coreVersion: String
     ) {
         val isComponent: Boolean get() = kind == "component"
+        val isPlugin: Boolean get() = kind == "plugin"
+        val isLibrary: Boolean get() = kind == "library"
 
         /** 组件/插件的默认落盘路径。 */
         val binaryPath: String get() = "$installTo/$binary"
 
         /** zip 内应包含的全部文件；老索引没有 files 时按约定推导。 */
         val expectedFiles: List<String>
-            get() = if (files.isNotEmpty()) files else listOfNotNull(
-                binaryPath,
-                include?.let { "pawncc/include/$it" }
-            )
+            get() = if (files.isNotEmpty()) files else
+                (if (binary.isEmpty()) emptyList() else listOf(binaryPath)) +
+                    includes.map { "pawncc/include/$it" }
     }
 
-    data class Catalog(val packages: List<Pkg>, val commit: String, val coreVersion: String) {
-        val categories: List<String>
-            get() = packages.map { it.category }.filter { it.isNotEmpty() }.distinct()
-    }
+    data class Catalog(val packages: List<Pkg>, val commit: String, val coreVersion: String)
 
     /** 安装状态：version 为 null 表示磁盘上有文件但没有版本记录（如随 APK 预装）。 */
     data class Installed(val version: String?, val files: List<String>) {
@@ -126,18 +123,23 @@ object Resources {
                 val files = ArrayList<String>()
                 if (arr != null) for (i in 0 until arr.length()) files.add(arr.optString(i))
                 val list = files.ifEmpty { p.expectedFiles }
-                if (File(serverDir, p.binaryPath).isFile) return Installed(ver, list)
+                if (present(serverDir, p)) return Installed(ver, list)
             } catch (e: Exception) {
                 android.util.Log.d("OMP", "read marker ${p.id} failed: ${e.message}")
             }
         }
-        // 回退：磁盘上已有二进制（随包预装 / 旧版本安装），视为已安装
-        if (File(serverDir, p.binaryPath).isFile) {
-            val found = p.expectedFiles.filter { File(serverDir, it).isFile }
-            return Installed(null, found.ifEmpty { listOf(p.binaryPath) })
+        // 回退：磁盘上已有产物（随包预装 / 旧版本安装），视为已安装
+        if (present(serverDir, p)) {
+            val found = p.expectedFiles.filter { File(serverDir, it).exists() }
+            return Installed(null, found.ifEmpty { p.expectedFiles })
         }
         return null
     }
+
+    /** 判断产物是否在磁盘上：库看目录，组件/插件看二进制。 */
+    private fun present(serverDir: File, p: Pkg): Boolean =
+        if (p.isLibrary) p.expectedFiles.any { File(serverDir, it).isDirectory }
+        else p.binary.isNotEmpty() && File(serverDir, p.binaryPath).isFile
 
     /** 有版本记录且与索引不一致时才算有更新；版本未知时不提示更新。 */
     fun hasUpdate(serverDir: File, p: Pkg): Boolean {
@@ -188,7 +190,8 @@ object Resources {
         for (i in 0 until arr.length()) {
             val e = arr.optJSONObject(i) ?: continue
             val bin = e.optString("binary", "")
-            if (bin.isEmpty()) continue
+            val kind = e.optString("kind", "component")
+            if (bin.isEmpty() && kind != "library") continue
             val req = ArrayList<String>()
             e.optJSONArray("requires")?.let { ra ->
                 for (j in 0 until ra.length()) req.add(ra.optString(j))
@@ -198,17 +201,26 @@ object Resources {
                 for (j in 0 until fa.length()) files.add(fa.optString(j))
             }
             val file = e.optString("file", "").ifEmpty { File(e.optString("path", "")).name }
+            val incs = ArrayList<String>()
+            e.optJSONArray("includes")?.let { ia ->
+                for (j in 0 until ia.length()) {
+                    val n = File(ia.optString(j)).name
+                    if (n.isNotEmpty()) incs.add(n)
+                }
+            }
+            if (incs.isEmpty()) {
+                e.optString("include", "").ifEmpty { null }?.let { incs.add(File(it).name) }
+            }
             list.add(
                 Pkg(
                     id = e.optString("id", bin),
                     name = e.optString("name", e.optString("id", bin)),
-                    category = e.optString("category", ""),
                     version = e.optString("version", "?"),
-                    kind = e.optString("kind", "component"),
+                    kind = kind,
                     abi = e.optString("abi", ""),
-                    binary = File(bin).name,
-                    installTo = e.optString("installTo", "components"),
-                    include = e.optString("include", "").ifEmpty { null }?.let { File(it).name },
+                    binary = if (bin.isEmpty()) "" else File(bin).name,
+                    installTo = e.optString("installTo", if (kind == "library") "pawncc/include" else "components"),
+                    includes = incs,
                     files = files.filter { it.isNotEmpty() },
                     url = e.optString("url", ""),
                     file = file,
@@ -339,7 +351,13 @@ object Resources {
                 zis.closeEntry()
             }
         }
-        if (!wroteBinary) throw IllegalStateException(L.t("res_err_nobinary"))
+        if (p.isLibrary) {
+            if (!written.any { it.endsWith(".inc", true) }) {
+                throw IllegalStateException(L.t("res_err_nofiles"))
+            }
+        } else if (!wroteBinary) {
+            throw IllegalStateException(L.t("res_err_nobinary"))
+        }
         return written
     }
 
@@ -428,7 +446,11 @@ object Resources {
             for (rel in files) {
                 val f = File(serverDir, rel)
                 if (!f.canonicalPath.startsWith(serverDir.canonicalPath + File.separator)) continue
-                if (f.isFile && f.delete()) removed++
+                if (f.isDirectory) {
+                    if (f.deleteRecursively()) removed++
+                } else if (f.isFile && f.delete()) {
+                    removed++
+                }
             }
             if (!p.isComponent) unregisterLegacyPlugin(serverDir, p)
             try { markerFile(serverDir, p).delete() } catch (e: Exception) {}

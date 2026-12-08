@@ -109,7 +109,9 @@ jobs:
           find "plugins/$PLUGIN" -maxdepth 3 -name '*.so' -newermt '-30 minutes' \
             -not -path '*/src/*' -not -path '*/build-*/*' \
             -exec cp {} "$out/" \; 2>/dev/null || true
-          find "plugins/$PLUGIN" -maxdepth 2 -name '*.inc' -exec cp {} "$out/" \; 2>/dev/null || true
+          find "plugins/$PLUGIN" -name '*.inc' \
+            -not -path '*/src/*' -not -path '*/lib/*' -not -path '*/build-*/*' \
+            -exec cp {} "$out/" \; 2>/dev/null || true
           ls -l "$out"
           test -n "$(ls -A "$out")" || { echo "没有收集到任何产物"; exit 1; }
 
@@ -133,31 +135,7 @@ jobs:
             --only "$PLUGIN" $ARGS
 
       - name: 校验包格式
-        run: |
-          set -e
-          python3 - <<'PY'
-          import json, os, zipfile
-          cat = json.load(open("packages/catalog.json", encoding="utf-8"))
-          print("catalog: count=%d commit=%s" % (cat["count"], cat["commit"]))
-          for e in cat["packages"]:
-              p = os.path.join("packages", e["path"])
-              if not os.path.isfile(p):
-                  print("  %-16s 未本次构建" % e["id"])
-                  continue
-              with zipfile.ZipFile(p) as z:
-                  names = z.namelist()
-                  bad = z.testzip()
-              need = ["%s/%s" % (e["installTo"], e["binary"])]
-              if e.get("include"):
-                  need.append("pawncc/include/" + e["include"])
-              missing = [n for n in need if n not in names]
-              extra = [n for n in names if n not in need]
-              root_ok = all(n.split("/")[0] in ("components", "plugins", "pawncc") for n in names)
-              if bad or missing or extra or not root_ok:
-                  raise SystemExit("%s 格式错误: bad=%s missing=%s extra=%s names=%s" % (
-                      e["id"], bad, missing, extra, names))
-              print("  %-16s %-9s %-8s OK  %s" % (e["id"], e["kind"], e["version"], ",".join(names)))
-          PY
+        run: python3 build/verify-packages.py packages
 
       - uses: actions/upload-artifact@v4
         with:
@@ -180,3 +158,4 @@ jobs:
             packages/catalog.json
             packages/components/*.zip
             packages/plugins/*.zip
+            packages/pawncc/include/*.zip

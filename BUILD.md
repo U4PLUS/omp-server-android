@@ -192,29 +192,34 @@ CI 在构建 native 后会额外产出统一格式的资源包，并发布到滚
 
 ```
 packages/
-  catalog.json                  # 市场索引
-  components/<id>-<version>.zip # open.mp 原生组件
-  plugins/<id>-<version>.zip    # 传统 SA-MP 插件
+  catalog.json                        # 市场索引
+  components/<id>-<version>.zip       # open.mp 原生组件
+  plugins/<id>-<version>.zip          # 传统 SA-MP 插件
+  pawncc/include/<id>-<version>.zip   # 纯 Pawn 头文件库（如 YSI）
 ```
 
-区分方式：`kind` 字段为 `component` 或 `plugin`，安装目录分别为
-`server/components/` 与 `server/plugins/`（后者还需写入 `pawn.legacy_plugins`）。
+三类资源由 `kind` 区分，安装位置各不相同：
+
+| kind | 安装目录 | 额外动作 |
+|---|---|---|
+| `component` | `server/components/` | 无 |
+| `plugin` | `server/plugins/` | 写入 `config.json` 的 `pawn.legacy_plugins` |
+| `library` | `server/pawncc/include/` | 无（纯头文件，保留子目录） |
 
 每个 zip 内是**服务器目录结构**，解压到 `server/` 即完成安装：
 
 ```
-components/<binary>.so        # 组件（kind=component）
-plugins/<binary>.so           # 传统插件（kind=plugin）
-pawncc/include/<name>.inc     # 可选：配套 Pawn 头文件（如 omp-mysql.inc）
+components/<binary>.so        # 组件
+plugins/<binary>.so           # 传统插件
+pawncc/include/<name>.inc     # 组件/插件附带的头文件（可多个）
+pawncc/include/YSI_Coding/... # Pawn 库（保留原目录层级）
 ```
 
-例：`mysql-1.1.0.zip`
-```
-components/omp-mysql.so
-pawncc/include/omp-mysql.inc
-```
+例：`mysql-1.1.0.zip` → `components/omp-mysql.so` + `pawncc/include/omp-mysql.inc`；
+`pawn-requests-0.8.7.zip` → `plugins/requests.so` + 4 个头文件；
+`ysi-5.10.0006.zip` → `pawncc/include/YSI*/**.inc`（445 个文件）。
 
-zip 里不再放 `manifest.json`，所有元数据统一在 `catalog.json`，避免解压后在
+zip 里不放 `manifest.json`，所有元数据统一在 `catalog.json`，避免解压后在
 服务器目录留下无用文件。
 
 `catalog.json` 结构（资源市场直接消费）：
@@ -222,39 +227,52 @@ zip 里不再放 `manifest.json`，所有元数据统一在 `catalog.json`，避
 ```json
 {
   "schema": 1,
-  "generatedAt": "2026-12-04T00:00:00Z",
+  "generatedAt": "2026-12-08T00:00:00Z",
   "coreVersion": "1.6.7",
   "abi": "arm64-v8a",
   "commit": "<git sha>",
-  "count": 7,
+  "count": 8,
   "packages": [
     {
       "id": "mysql",
       "name": "omp-MySQL 数据库",
-      "category": "数据库",
       "version": "1.1.0",
       "kind": "component",
-      "description": "MySQL / MariaDB 数据库组件……",
+      "description": "现代 MySQL/MariaDB 组件：强制 TLS、预处理语句……",
       "url": "https://github.com/U4PLUS/omp-server-android/releases/download/packages/mysql-1.1.0.zip",
       "file": "mysql-1.1.0.zip",
       "path": "components/mysql-1.1.0.zip",
       "installTo": "components",
       "binary": "omp-mysql.so",
       "include": "omp-mysql.inc",
+      "includes": ["omp-mysql.inc"],
+      "legacyPluginsEntry": false,
       "files": ["components/omp-mysql.so", "pawncc/include/omp-mysql.inc"],
       "requires": ["libc++_shared.so"],
       "size": 1909788,
       "sha256": "<zip sha256>",
       "binarySha256": "<二进制 sha256>"
+    },
+    {
+      "id": "ysi",
+      "name": "YSI 工具库",
+      "version": "5.10.0006",
+      "kind": "library",
+      "installTo": "pawncc/include",
+      "binary": "",
+      "files": ["pawncc/include/YSI_Coding", "pawncc/include/YSI_Core", "..."],
+      "size": 1340332
     }
   ]
 }
 ```
 
 字段用途：
-- `name` / `category` / `description` — 资源页展示（名称、分类、介绍）
+- `name` / `description` — 资源页展示（名称、介绍，取自上游 README）
+- `kind` — `component` / `plugin` / `library`，决定安装目录与是否写 `legacy_plugins`
 - `url` — 下载链接（APP 会先套加速镜像）
-- `files` — zip 内的相对路径，安装/卸载据此落盘与清理
+- `files` — zip 内的相对路径（库为目录），安装/卸载据此落盘与清理
+- `includes` — 全部随包头文件；`include` 保留首个，兼容旧版 APP
 - `sha256` — zip 校验；`binarySha256` — 二进制校验
 
-元数据来源：`build/packages.json`；打包脚本：`build/package-plugins.py`。
+元数据来源：`build/packages.json`；打包脚本：`build/package-plugins.py`；校验脚本：`build/verify-packages.py`。
