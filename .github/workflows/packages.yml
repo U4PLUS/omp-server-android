@@ -52,8 +52,18 @@ jobs:
             [ -d "$d" ] || continue
             find "$d" -mindepth 2 -type f \( -name '*.so' -o -name '*.inc' \) -exec cp -f {} "$d/" \;
           done
+          # 头文件兜底：仓库 plugins/<id>/ 里的 .inc 全部补齐
+          # （部分上游把 .inc 放在 include/ 子目录，旧预发布包可能漏收）
+          for d in stage/components-bundle/plugins/*; do
+            [ -d "$d" ] || continue
+            id=$(basename "$d")
+            [ -d "plugins/$id" ] || continue
+            find "plugins/$id" -name '*.inc' \
+              -not -path '*/src/*' -not -path '*/lib/*' -not -path '*/build-*/*' \
+              -exec cp -f {} "$d/" \; 2>/dev/null || true
+          done
           echo "--- 归一化后的各包内容 ---"
-          find stage/components-bundle/plugins -maxdepth 2 -type f | sort
+          find stage/components-bundle/plugins -maxdepth 1 -type f | sort
 
       - name: 确定源码 commit
         id: src
