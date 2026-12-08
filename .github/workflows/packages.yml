@@ -1,0 +1,118 @@
+name: packages
+
+# 只重新打包资源市场包（不发版本、不重建 native）：
+# 从预发布里取各 plugin-*.zip（内含 components-bundle/plugins/<id>/），
+# 用统一的 build/package-plugins.py 生成 components/ 与 plugins/ 两个分类，
+# 再更新滚动 tag `packages`。适用于「二进制没变，只想刷新资源包」的场景。
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: '二进制来源的预发布 tag'
+        required: true
+        default: 'pre-release'
+      commit:
+        description: 'catalog/manifest 里记录的源码 commit（留空自动沿用 packages 现有值）'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  repackage:
+    name: 重新打包资源包
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 下载预发布里的各插件/组件包
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p dl
+          gh release download "${{ inputs.source_tag }}" \
+            --pattern 'plugin-*.zip' --dir dl --clobber
+          ls -l dl
+
+      - name: 还原 components-bundle/plugins 目录
+        run: |
+          set -e
+          mkdir -p stage
+          for z in dl/plugin-*.zip; do
+            unzip -qo "$z" -d stage
+          done
+          echo "--- 包内目录 ---"
+          ls -l stage/components-bundle/plugins
+          echo "--- 各包内容 ---"
+          find stage/components-bundle/plugins -type f | sort | head -40
+
+      - name: 确定源码 commit
+        id: src
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          C="${{ inputs.commit }}"
+          if [ -z "$C" ]; then
+            mkdir -p dl2
+            if gh release download packages --pattern 'catalog.json' --dir dl2 --clobber 2>/dev/null; then
+              C=$(python3 -c "import json;print(json.load(open('dl2/catalog.json')).get('commit',''))")
+            fi
+          fi
+          [ -z "$C" ] && C="$GITHUB_SHA"
+          echo "commit=$C" >> "$GITHUB_OUTPUT"
+          echo "记录的 commit: $C"
+
+      - name: 重新打包统一资源包 (manifest + catalog)
+        run: |
+          set -e
+          python3 build/package-plugins.py stage/components-bundle packages "${{ steps.src.outputs.commit }}"
+
+      - name: 校验包格式
+        run: |
+          set -e
+          python3 - <<'PY'
+          import json, os, zipfile
+          cat = json.load(open("packages/catalog.json", encoding="utf-8"))
+          print("catalog: count=%d commit=%s core=%s abi=%s" % (
+              cat["count"], cat["commit"], cat["coreVersion"], cat["abi"]))
+          ok = True
+          for e in cat["packages"]:
+              zpath = os.path.join("packages", e["path"])
+              with zipfile.ZipFile(zpath) as z:
+                  names = z.namelist()
+                  bad = z.testzip()
+              need = ["manifest.json", e["binary"]]
+              if e.get("include"):
+                  need.append(e["include"])
+              missing = [n for n in need if n not in names]
+              if bad or missing or any("/" in n for n in names):
+                  ok = False
+              print("  %-16s %-9s %-8s %s  %s" % (
+                  e["id"], e["kind"], e["version"],
+                  "OK" if not (bad or missing) else "BAD %s" % (bad or missing),
+                  ",".join(names)))
+          if not ok:
+              raise SystemExit("资源包格式校验失败")
+          PY
+
+      - name: 发布资源市场包 (更新滚动 tag packages)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: packages
+          name: Resource Packages (components + plugins)
+          prerelease: true
+          make_latest: false
+          body: |
+            统一格式的组件 / 插件资源包，配套 `catalog.json` 索引（供资源市场使用）。
+            - `components/` — open.mp 原生组件，安装到 `server/components/`
+            - `plugins/` — 传统 SA-MP 插件，安装到 `server/plugins/` 并写入 `pawn.legacy_plugins`
+            每个 zip 内含 `manifest.json`、二进制，以及可选的 Pawn 头文件（`include` 字段）；
+            `catalog.json` 列出 id / kind / version / sha256 / binarySha256。
+          files: |
+            packages/catalog.json
+            packages/components/*.zip
+            packages/plugins/*.zip
