@@ -188,7 +188,24 @@ object L {
             "res_installed_count" to "已装 %s",
             "res_no_match" to "没有匹配的资源",
             "res_library" to "Pawn库",
-            "res_err_nofiles" to "压缩包里没有任何 .inc 文件"
+            "res_err_nofiles" to "压缩包里没有任何 .inc 文件",
+            "res_detail" to "详情",
+            "res_back" to "返回",
+            "res_repo" to "上游仓库",
+            "res_open" to "打开",
+            "res_size" to "大小",
+            "res_files" to "文件",
+            "res_kind" to "类型",
+            "res_desc_empty" to "暂无介绍",
+            "res_not_provided" to "未提供",
+            "res_detail_hint" to "点击卡片查看详情",
+            "res_detail_desc" to "介绍",
+            "res_detail_info" to "信息",
+            "res_detail_action" to "操作",
+            "back_exit_hint" to "再按一次返回键退出",
+            "cfg_array_hint" to "英文逗号分隔",
+            "cfg_save_fail" to "保存失败：%s",
+            "cfg_add_hint" to "点击添加 / 取消"
         ),
         "en" to mapOf(
             "tab_server" to "Server",
@@ -369,7 +386,24 @@ object L {
             "res_installed_count" to "%s installed",
             "res_no_match" to "No matching packages",
             "res_library" to "Pawn libs",
-            "res_err_nofiles" to "No .inc files in the archive"
+            "res_err_nofiles" to "No .inc files in the archive",
+            "res_detail" to "Details",
+            "res_back" to "Back",
+            "res_repo" to "Upstream repository",
+            "res_open" to "Open",
+            "res_size" to "Size",
+            "res_files" to "Files",
+            "res_kind" to "Type",
+            "res_desc_empty" to "No description",
+            "res_not_provided" to "Not provided",
+            "res_detail_hint" to "Tap a card for details",
+            "res_detail_desc" to "Description",
+            "res_detail_info" to "Information",
+            "res_detail_action" to "Actions",
+            "back_exit_hint" to "Press back again to exit",
+            "cfg_array_hint" to "Comma separated",
+            "cfg_save_fail" to "Save failed: %s",
+            "cfg_add_hint" to "Tap to add / remove"
         )
     )
 }

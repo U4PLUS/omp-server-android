@@ -5,12 +5,12 @@ package com.openmp.app
  * 修改内容时把 VERSION 加一，已同意的用户会再次看到弹窗。
  */
 object Disclaimer {
-    const val VERSION = 1
+    const val VERSION = 2
 
     fun text(lang: String): String = if (lang == "zh") ZH else EN
 
     private val ZH = """
-OMP Server 免责声明（版本 1）
+OMP Server 免责声明（版本 2）
 
 一、非官方声明
 本项目（OMP Server，以下简称“本项目”）由个人开发者独立开发，与 Rockstar Games、Take-Two Interactive、open.mp 官方及其关联方不存在任何隶属、授权、合作或认可关系。本项目不是官方产品，也未获得上述任何一方的背书。
@@ -37,14 +37,18 @@ https://github.com/openmultiplayer/open.mp
 七、合规使用
 使用者应遵守所在国家或地区的法律法规、网络服务提供商条款以及游戏平台规则。因违规使用（包括但不限于侵犯版权、未经授权访问、破坏计算机信息系统）产生的一切责任，由使用者自行承担。
 
-八、同意
+八、第三方资源与版权
+资源页提供的插件、组件、Pawn 库与头文件来自各自的上游项目，版权归原作者所有，按其各自的开源许可证（如 GPL-3.0、MPL-2.0、MIT 等）分发。本项目仅做移植、打包与索引，不对其内容主张任何权利，也不对第三方资源的功能、安全或合法性作出保证。
+第三方资源可能包含或需要游戏衍生数据（例如地图碰撞库、高度图等），这类数据不在本项目中分发，请自行通过合法途径取得。若你是权利人并认为某项资源侵犯了你的权益，请通过项目仓库联系我们，我们会核实并下架相关资源。
+
+九、同意
 继续使用即表示你已阅读、理解并同意本声明全部内容。如不同意，请选择“退出”并停止使用本项目。
 
-声明版本：1
+声明版本：2
 """.trimIndent()
 
     private val EN = """
-OMP Server Disclaimer (Version 1)
+OMP Server Disclaimer (Version 2)
 
 1. Unofficial project
 This project ("OMP Server") is developed independently by an individual and is not affiliated with, authorized, endorsed or sponsored by Rockstar Games, Take-Two Interactive, the open.mp team, or any of their affiliates. It is not an official product.
@@ -71,9 +75,13 @@ This project contains no hidden background programs, telemetry, analytics or dat
 7. Lawful use
 You must comply with the laws and regulations of your jurisdiction, your network provider's terms and the rules of the game platform. You are solely responsible for any liability arising from misuse, including copyright infringement, unauthorized access or disruption of computer systems.
 
-8. Consent
+8. Third-party resources and copyright
+The plugins, components, Pawn libraries and headers offered on the resources page come from their respective upstream projects. Copyright remains with the original authors, and they are distributed under their own open-source licenses (e.g. GPL-3.0, MPL-2.0, MIT). This project only ports, packages and indexes them, claims no rights over their content, and makes no guarantee about their functionality, safety or legality.
+Third-party resources may include or require game-derived data (such as map collision databases or heightmaps). Such data is not distributed by this project; obtain it through lawful means. If you are a rights holder and believe a resource infringes your rights, contact us through the project repository and we will review and remove it.
+
+9. Consent
 By continuing to use this project you confirm that you have read, understood and agreed to this disclaimer in full. If you do not agree, choose "Exit" and stop using the project.
 
-Disclaimer version: 1
+Disclaimer version: 2
 """.trimIndent()
 }

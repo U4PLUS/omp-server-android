@@ -6,6 +6,7 @@ import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.net.Uri
 import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.Typeface
@@ -30,6 +31,7 @@ import android.text.TextWatcher
 import android.view.animation.DecelerateInterpolator
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -121,6 +123,10 @@ class MainActivity : Activity() {
     private lateinit var pendingUploadDir: File
     private lateinit var root: LinearLayout
     private lateinit var pageBox: LinearLayout
+    private lateinit var contentFrame: FrameLayout
+    private var resourceDetail: View? = null   // 资源详情（叠加在页面容器上）
+    private var detailPkgId: String? = null
+    private var backArmedAt = 0L               // 二次返回退出
     private lateinit var navItems: MutableList<Triple<ImageView, TextView, LinearLayout>>
     private lateinit var topTitle: TextView
     private lateinit var topSubtitle: TextView
@@ -208,11 +214,16 @@ class MainActivity : Activity() {
                 setBackgroundColor(bgC())
             }
             root.addView(buildTopBar())
-            pageBox = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
+            contentFrame = FrameLayout(this).apply {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
             }
-            root.addView(pageBox)
+            pageBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            }
+            contentFrame.addView(pageBox)
+            root.addView(contentFrame)
             root.addView(buildBottomNav())
             setContentView(root)
             showPage(0)
@@ -311,7 +322,11 @@ class MainActivity : Activity() {
     }
 
     private fun showPage(i: Int) {
-        if (i == shownPage) return
+        if (i == shownPage) {
+            closeResourceDetail()
+            return
+        }
+        closeResourceDetail()
         shownPage = i
         currentPage = i
         val titles = arrayOf(L.t("tab_server"), L.t("tab_config"), L.t("tab_files"), L.t("tab_resources"), L.t("tab_settings"))
@@ -833,7 +848,7 @@ class MainActivity : Activity() {
     private var cfgBox: LinearLayout? = null
 
     /** 配置项注释：完整路径 -> (显示名, 说明)。未收录的键回退显示原始 key。 */
-    private val cfgDocs: Map<String, Pair<String, String>> = mapOf(
+    private val cfgDocsZh: Map<String, Pair<String, String>> = mapOf(
         // 根级
         "announce" to ("公开服务器" to "是否把服务器公告到 open.mp 主列表"),
         "name" to ("服务器名称" to "显示在服务器列表和登录界面的名字"),
@@ -964,9 +979,126 @@ class MainActivity : Activity() {
         "sampvoice.threads" to ("语音线程数" to "语音编码与网络线程数"),
         "sampvoice.updaterate" to ("语音更新率" to "语音位置更新间隔（毫秒）")
     )
+    /** 英文标签/说明；未收录的键回退为 key 的可读形式。 */
+    private val cfgDocsEn: Map<String, Pair<String, String>> = mapOf(
+        "announce" to ("Public server" to "Announce the server on the open.mp master list"),
+        "name" to ("Server name" to "Shown in the server list and connect screen"),
+        "max_players" to ("Max players" to "Maximum players allowed online at once"),
+        "password" to ("Password" to "Leave empty for no password"),
+        "language" to ("Language" to "Server default language, e.g. Chinese; empty follows the client"),
+        "website" to ("Website" to "Server website URL"),
+        "logo" to ("Logo URL" to "Icon URL shown in the server list"),
+        "enable_query" to ("Allow queries" to "Let server browsers and query tools read server info"),
+        "chat_input_filter" to ("Chat input filter" to "Strip illegal characters from chat input"),
+        "max_bots" to ("Max bots" to "NPC connection limit, 0 means unlimited"),
+        "sleep" to ("Main loop sleep (ms)" to "Milliseconds slept per frame; higher means lower CPU and slower response"),
+        "use_dyn_ticks" to ("Dynamic ticks" to "Adjust tick rate to load, reducing idle CPU use"),
+        "banners" to ("Banners" to "Server list banner images, dark and light variants"),
+        "banners.dark" to ("Dark banner" to "Banner image URL for the dark theme"),
+        "banners.light" to ("Light banner" to "Banner image URL for the light theme"),
+        "discord" to ("Discord" to "Discord invite info"),
+        "discord.invite" to ("Discord invite" to "Server Discord invite link"),
+        "game" to ("Game" to "Global gameplay and sync settings"),
+        "game.mode" to ("Game mode" to "Gamemode name, e.g. simpletdm"),
+        "game.map" to ("Map" to "Map name shown in server info"),
+        "game.time" to ("Time" to "In-game time, 0-23"),
+        "game.weather" to ("Weather" to "Weather ID, 0-20"),
+        "game.gravity" to ("Gravity" to "Gravity factor, default 0.008; higher falls faster"),
+        "game.chat_radius" to ("Chat radius" to "Chat distance (m); enable chat radius first"),
+        "game.use_chat_radius" to ("Enable chat radius" to "Players outside the radius do not receive chat"),
+        "game.nametag_draw_radius" to ("Nametag draw radius" to "Draw radius for player nametags (m)"),
+        "game.use_nametags" to ("Show nametags" to "Draw nametags above players"),
+        "game.use_nametag_los" to ("Nametag line of sight" to "Hide nametags behind walls"),
+        "game.player_marker_draw_radius" to ("Marker draw radius" to "Draw radius for player markers (m)"),
+        "game.use_player_marker_draw_radius" to ("Limit marker radius" to "Only draw player markers within the radius"),
+        "game.player_marker_mode" to ("Marker mode" to "0 off / 1 radar / 2 world marker"),
+        "game.allow_interior_weapons" to ("Interior weapons" to "Allow weapons inside interiors"),
+        "game.death_drop_amount" to ("Death drop cash" to "Cash dropped on death, 0 disables"),
+        "game.group_player_objects" to ("Group player objects" to "Sync player objects in groups to save bandwidth"),
+        "game.lag_compensation_mode" to ("Lag compensation" to "0 off / 1 on, helps high-latency shooting"),
+        "game.use_all_animations" to ("Allow all animations" to "Remove animation library restrictions"),
+        "game.use_entry_exit_markers" to ("Entry/exit markers" to "Show markers for enterable buildings"),
+        "game.use_instagib" to ("Instagib" to "Any hit kills instantly"),
+        "game.use_manual_engine_and_lights" to ("Manual engine & lights" to "Scripts control engine and light state"),
+        "game.use_player_ped_anims" to ("Ped animations" to "Allow players to use pedestrian (NPC) animations"),
+        "game.use_stunt_bonuses" to ("Stunt bonuses" to "Enable cash rewards for stunts"),
+        "game.use_vehicle_friendly_fire" to ("Vehicle friendly fire" to "Players in one vehicle can damage each other"),
+        "game.use_zone_names" to ("Zone names" to "Show the player's current zone name"),
+        "game.validate_animations" to ("Validate animations" to "Reject invalid animation IDs to prevent client crashes"),
+        "game.vehicle_respawn_time" to ("Vehicle respawn time" to "Respawn delay after a vehicle is destroyed (ms)"),
+        "network" to ("Network" to "Ports, sync rates and transport parameters"),
+        "network.port" to ("Port" to "Game UDP/TCP port"),
+        "network.bind" to ("Bind address" to "Leave empty to listen on all interfaces"),
+        "network.public_addr" to ("Public address" to "Public address to announce (e.g. behind FRP)"),
+        "network.use_lan_mode" to ("LAN mode" to "Skip public address detection, LAN only"),
+        "network.allow_037_clients" to ("Allow 0.3.7 clients" to "Accept SA-MP 0.3.7 clients"),
+        "network.use_omp_encryption" to ("open.mp encryption" to "Enable open.mp encryption; clients must support it"),
+        "network.mtu" to ("MTU" to "Maximum transmission unit, default 576; usually keep default"),
+        "network.multiplier" to ("Bandwidth multiplier" to "Packet send rate multiplier, default 10"),
+        "network.stream_rate" to ("Stream rate" to "Entity streaming check interval (ms)"),
+        "network.stream_radius" to ("Stream radius" to "Entity streaming radius (m)"),
+        "network.player_timeout" to ("Player timeout" to "Disconnect players after this much silence (ms)"),
+        "network.on_foot_sync_rate" to ("On-foot sync" to "On-foot state sync interval (ms)"),
+        "network.in_vehicle_sync_rate" to ("Vehicle sync" to "Vehicle state sync interval (ms)"),
+        "network.aiming_sync_rate" to ("Aiming sync" to "Aiming state sync interval (ms)"),
+        "network.player_marker_sync_rate" to ("Marker sync" to "Player marker sync interval (ms)"),
+        "network.time_sync_rate" to ("Time sync" to "Game time sync interval (ms)"),
+        "network.acks_limit" to ("Ack limit" to "Packets awaiting acknowledgement"),
+        "network.messages_limit" to ("Message queue limit" to "Queued outgoing messages per player"),
+        "network.message_hole_limit" to ("Message hole limit" to "Reorder holes above this count are treated as loss"),
+        "network.grace_period" to ("Grace period" to "Buffer time after joining (ms)"),
+        "network.minimum_connection_time" to ("Minimum connection time" to "Shorter connections do not count toward limits (ms)"),
+        "network.minimum_send_bits_per_second" to ("Minimum send rate" to "Minimum send rate per player (bit/s)"),
+        "network.cookie_reseed_time" to ("Cookie reseed" to "Connection cookie regeneration interval (ms)"),
+        "network.limits_ban_time" to ("Limit ban time" to "Ban duration after connection limit is hit (ms)"),
+        "network.http_threads" to ("HTTP threads" to "Worker threads for the built-in HTTP client"),
+        "npc" to ("NPC" to "NPC sync rates and frame skipping"),
+        "npc.process_update_rate" to ("NPC update rate" to "NPC logic update interval (ms)"),
+        "npc.on_foot_sync_rate" to ("On-foot sync" to "NPC on-foot sync interval (ms)"),
+        "npc.in_vehicle_sync_rate" to ("Vehicle sync" to "NPC vehicle sync interval (ms)"),
+        "npc.aiming_sync_rate" to ("Aiming sync" to "NPC aiming sync interval (ms)"),
+        "npc.on_foot_sync_skip_update_limit" to ("On-foot skip limit" to "Max frames skipped for on-foot sync"),
+        "npc.in_vehicle_sync_skip_update_limit" to ("Vehicle skip limit" to "Max frames skipped for vehicle sync"),
+        "npc.aim_sync_skip_update_limit" to ("Aiming skip limit" to "Max frames skipped for aiming sync"),
+        "pawn" to ("Scripts" to "Main scripts, side scripts and legacy plugins"),
+        "pawn.main_scripts" to ("Main scripts" to "Scans gamemodes/ for .amx; saved as name without extension"),
+        "pawn.side_scripts" to ("Side scripts" to "Scans filterscripts/ for .amx; saved as filterscripts/name"),
+        "pawn.legacy_plugins" to ("Legacy plugins" to "Scans plugins/ for .so; saved as name without extension"),
+        "rcon" to ("Remote console" to "RCON settings"),
+        "rcon.enable" to ("Enable RCON" to "Allow remote console connections"),
+        "rcon.password" to ("RCON password" to "Change the default password"),
+        "rcon.allow_teleport" to ("Allow teleport" to "Allow teleporting players over RCON"),
+        "logging" to ("Logging" to "Log file and recorded content"),
+        "logging.enable" to ("Write log file" to "Turn off to stop writing logs"),
+        "logging.file" to ("Log file name" to "Path relative to the server root"),
+        "logging.use_timestamp" to ("Timestamps" to "Prefix each log line with the time"),
+        "logging.timestamp_format" to ("Timestamp format" to "strftime syntax, e.g. [%Y-%m-%dT%H:%M:%S%z]"),
+        "logging.use_prefix" to ("Level prefix" to "Prefix lines with the level, e.g. [info]"),
+        "logging.log_chat" to ("Log chat" to "Write player chat to the log"),
+        "logging.log_connection_messages" to ("Log connections" to "Log player connect and disconnect"),
+        "logging.log_deaths" to ("Log deaths" to "Log player deaths"),
+        "logging.log_queries" to ("Log queries" to "Log server browser queries"),
+        "logging.log_cookies" to ("Log cookies" to "Log connection cookie exchange (debug)"),
+        "logging.log_sqlite" to ("Log SQLite" to "Log SQLite operations"),
+        "logging.log_sqlite_queries" to ("Log SQL statements" to "Log actual SQL queries; logs grow large"),
+        "artwork" to ("Artwork" to "Server artwork and model download service"),
+        "artwork.enable" to ("Enable artwork" to "Start the artwork/model download service"),
+        "artwork.port" to ("Artwork port" to "Port the resource service listens on"),
+        "artwork.cdn" to ("CDN prefix" to "Resource URL prefix; empty uses the built-in service"),
+        "artwork.models_path" to ("Models directory" to "Model files directory (relative to server root)"),
+        "artwork.web_server_bind" to ("Bind address" to "Resource service bind address; empty listens on all interfaces"),
+        "sampvoice" to ("SampVoice" to "open.mp Android extension, not a stock option"),
+        "sampvoice.port" to ("Voice port" to "UDP port used by voice"),
+        "sampvoice.threads" to ("Voice threads" to "Encoding and network thread count"),
+        "sampvoice.updaterate" to ("Voice update rate" to "Voice position update interval (ms)")
+    )
+
     private fun cfgDoc(path: String): Pair<String, String> {
-        cfgDocs[path]?.let { return it }
-        return path.substringAfterLast('.') to ""
+        val src = if (L.lang == "en") cfgDocsEn else cfgDocsZh
+        src[path]?.let { return it }
+        val key = path.substringAfterLast('.')
+        val label = key.replace('_', ' ').replaceFirstChar { it.uppercase() }
+        return label to ""
     }
 
     /** 需要“目录扫描 + 点击添加”的列表型配置：path -> (子目录, 扩展名)。 */
@@ -1120,7 +1252,7 @@ class MainActivity : Activity() {
         } else {
             value?.toString() ?: ""
         }
-        val edit = textField(text, if (kind == "array") "英文逗号分隔" else "")
+        val edit = textField(text, if (kind == "array") L.t("cfg_array_hint") else "")
         when (kind) {
             "int", "long" -> edit.inputType = InputType.TYPE_CLASS_NUMBER
             "double" -> edit.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
@@ -1263,7 +1395,7 @@ class MainActivity : Activity() {
                 tmp.delete()
             }
         } catch (ex: Exception) {
-            dot("保存失败: ${ex.message}")
+            dot(L.t("cfg_save_fail").replace("%s", ex.message ?: ""))
             return
         }
         cfgRoot = out
@@ -1729,9 +1861,9 @@ class MainActivity : Activity() {
                 else -> true
             }
             val qOk = q.isEmpty() ||
-                p.name.lowercase().contains(q) ||
+                p.displayName.lowercase().contains(q) ||
                 p.id.lowercase().contains(q) ||
-                p.description.lowercase().contains(q)
+                p.displayDescription.lowercase().contains(q)
             kindOk && qOk
         }
         if (list.isEmpty()) {
@@ -1744,13 +1876,17 @@ class MainActivity : Activity() {
     private fun pkgCard(p: Resources.Pkg): LinearLayout {
         val ins = Resources.installed(serverDir, p)
         val outdated = Resources.hasUpdate(serverDir, p)
-        val c = card(containerC(), 20, 14).apply { layoutParams = lp(marginBottom = 10) }
+        val c = card(containerC(), 20, 14).apply {
+            layoutParams = lp(marginBottom = 10)
+            isClickable = true
+            setOnClickListener { showResourceDetail(p) }
+        }
 
         val headRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        headRow.addView(tv(p.name, 15f, textC(), true).apply {
+        headRow.addView(tv(p.displayName, 15f, textC(), true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         val kindLabel = when {
@@ -1771,7 +1907,7 @@ class MainActivity : Activity() {
         c.addView(tv(meta.toString(), 11f, dimC()).apply { setPadding(0, dp(5), 0, 0) })
 
         if (p.description.isNotEmpty()) {
-            c.addView(tv(p.description, 12f, dimC()).apply {
+            c.addView(tv(p.displayDescription, 12f, dimC()).apply {
                 setPadding(0, dp(6), 0, 0)
                 maxLines = 3
                 ellipsize = TextUtils.TruncateAt.END
@@ -1841,6 +1977,188 @@ class MainActivity : Activity() {
         return c
     }
 
+    // ---------- 资源详情（叠加页，纳入返回栈） ----------
+    private fun kindLabel(p: Resources.Pkg): String = when {
+        p.isLibrary -> L.t("res_library")
+        p.isPlugin -> L.t("res_plugins")
+        else -> L.t("res_components")
+    }
+
+    private fun openUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: Exception) {
+            copyText(url)
+            dot(url)
+        }
+    }
+
+    private fun closeResourceDetail() {
+        val v = resourceDetail ?: return
+        resourceDetail = null
+        detailPkgId = null
+        contentFrame.removeView(v)
+    }
+
+    private fun showResourceDetail(p: Resources.Pkg) {
+        closeResourceDetail()
+        detailPkgId = p.id
+        val ins = Resources.installed(serverDir, p)
+        val outdated = Resources.hasUpdate(serverDir, p)
+
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(bgC())
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(6), dp(16), dp(24))
+        }
+        scroll.addView(box, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+
+        // 顶部：返回 + 标题
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(2))
+        }
+        head.addView(iconButton("ic_parent", textC()) { closeResourceDetail() })
+        head.addView(tv(L.t("res_detail"), 18f, textC(), true).apply {
+            setPadding(dp(8), 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        box.addView(head)
+
+        // 标题卡
+        val title = card(containerC(), 20, 16).apply { layoutParams = lp(marginTop = 4, marginBottom = 10) }
+        title.addView(tv(p.displayName, 18f, textC(), true))
+        val badges = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        badges.addView(resBadge(kindLabel(p), secondaryContainer(), onSecondaryContainer()))
+        if (p.version.isNotEmpty()) {
+            badges.addView(tv("v" + p.version, 12f, dimC()).apply { setPadding(dp(8), 0, 0, 0) })
+        }
+        if (p.size > 0) {
+            badges.addView(tv(Resources.humanSize(p.size), 12f, dimC()).apply { setPadding(dp(8), 0, 0, 0) })
+        }
+        title.addView(badges)
+        if (ins != null) {
+            val label: String
+            val color: Int
+            if (outdated && ins.known) {
+                label = L.t("res_installed_v").replace("%s", ins.version ?: "") + " → v" + p.version
+                color = amberC()
+            } else if (ins.known) {
+                label = L.t("res_installed_v").replace("%s", ins.version ?: "")
+                color = greenC()
+            } else {
+                label = L.t("res_installed_unknown")
+                color = dimC()
+            }
+            title.addView(tv(label, 11f, color, true).apply { setPadding(0, dp(8), 0, 0) })
+        }
+        box.addView(title)
+
+        // 介绍 + 上游仓库
+        val desc = sectionCard(L.t("res_detail_desc"))
+        desc.addView(tv(p.displayDescription.ifEmpty { L.t("res_desc_empty") }, 13f, textC()).apply {
+            setLineSpacing(dp(3).toFloat(), 1f)
+        })
+        if (p.homepage.isNotEmpty()) {
+            desc.addView(tv(L.t("res_repo"), 11f, accentC(), true).apply {
+                setPadding(0, dp(12), 0, 0)
+                letterSpacing = 0.08f
+            })
+            desc.addView(tv(p.homepage, 12f, accentC()).apply {
+                setPadding(0, dp(4), 0, 0)
+                setLineSpacing(dp(2).toFloat(), 1f)
+                isClickable = true
+                setOnClickListener { openUrl(p.homepage) }
+            })
+        }
+        box.addView(desc)
+
+        // 信息
+        val info = sectionCard(L.t("res_detail_info"))
+        fun addInfo(label: String, value: String) {
+            if (value.isEmpty()) return
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(6), 0, 0)
+            }
+            row.addView(tv(label, 12f, dimC()).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(96), LinearLayout.LayoutParams.WRAP_CONTENT)
+            })
+            row.addView(tv(value, 12f, textC()).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            info.addView(row)
+        }
+        addInfo(L.t("res_kind"), kindLabel(p))
+        addInfo(L.t("res_version"), "v" + p.version)
+        if (p.abi.isNotEmpty()) addInfo("ABI", p.abi)
+        addInfo(L.t("res_size"), if (p.size > 0) Resources.humanSize(p.size) else L.t("res_not_provided"))
+        addInfo(L.t("res_install_to"), p.installTo.ifEmpty { L.t("res_not_provided") })
+        addInfo(L.t("res_author"), p.author)
+        addInfo(L.t("res_license"), p.license)
+        if (p.requires.isNotEmpty()) addInfo(L.t("res_requires"), p.requires.joinToString(", "))
+        addInfo("sha256", p.sha256)
+        box.addView(info)
+
+        // 文件清单
+        if (p.expectedFiles.isNotEmpty()) {
+            val files = sectionCard(L.t("res_files"))
+            files.addView(tv(p.expectedFiles.joinToString("\n") { "· $it" }, 11f, dimC()).apply {
+                setLineSpacing(dp(3).toFloat(), 1f)
+            })
+            box.addView(files)
+        }
+
+        // 操作
+        val action = sectionCard(L.t("res_detail_action"))
+        val progress = tv("", 11f, accentC(), true).apply {
+            visibility = View.GONE
+            setPadding(0, dp(6), 0, 0)
+        }
+        action.addView(progress)
+        val btns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(4), 0, 0)
+        }
+        val primaryLabel: String? = when {
+            ins == null -> L.t("res_install")
+            outdated -> L.t("res_update")
+            !ins.known -> L.t("res_update_to").replace("%s", p.version)
+            else -> null
+        }
+        if (primaryLabel != null) {
+            val b = actionButton(primaryLabel, if (ins == null) ButtonStyle.FILLED else ButtonStyle.TONAL, "ic_download") {
+                doInstall(p, progress)
+            }
+            b.layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { if (ins != null) marginEnd = dp(8) }
+            btns.addView(b)
+        }
+        if (ins != null) {
+            val b = actionButton(L.t("res_uninstall"), ButtonStyle.OUTLINED) { confirmUninstall(p) }
+            b.layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+            btns.addView(b)
+        }
+        if (btns.childCount > 0) action.addView(btns)
+        box.addView(action)
+
+        resourceDetail = scroll
+        contentFrame.addView(scroll)
+        scroll.alpha = 0f
+        scroll.translationX = dp(24).toFloat()
+        scroll.animate().alpha(1f).translationX(0f).setDuration(180L)
+            .setInterpolator(DecelerateInterpolator()).start()
+    }
+
     private fun doInstall(p: Resources.Pkg, progress: TextView) {
         if (resBusy) {
             dot(L.t("res_downloading"))
@@ -1861,6 +2179,7 @@ class MainActivity : Activity() {
                         dot(r.message)
                         updateResStatus()
                         renderResources()
+                        if (detailPkgId == p.id) showResourceDetail(p)
                     }
                     is Resources.Result.Err -> dot("✗ " + r.message)
                 }
@@ -1871,7 +2190,7 @@ class MainActivity : Activity() {
     private fun confirmUninstall(p: Resources.Pkg) {
         AlertDialog.Builder(this)
             .setTitle(L.t("res_remove_title"))
-            .setMessage(L.t("res_remove_msg").replace("%s", p.name))
+            .setMessage(L.t("res_remove_msg").replace("%s", p.displayName))
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(L.t("res_uninstall")) { _, _ ->
                 Resources.pool.execute {
@@ -1882,6 +2201,7 @@ class MainActivity : Activity() {
                                 dot(r.message)
                                 updateResStatus()
                                 renderResources()
+                                if (detailPkgId == p.id) showResourceDetail(p)
                             }
                             is Resources.Result.Err -> dot("✗ " + r.message)
                         }
@@ -1986,7 +2306,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun sectionCard(title: String?, hint: String = "", block: LinearLayout.() -> Unit): LinearLayout {
+    private fun sectionCard(title: String?, hint: String = "", block: LinearLayout.() -> Unit = {}): LinearLayout {
         val c = card(containerC(), 24, 16).apply {
             layoutParams = lp(marginBottom = 12)
         }
@@ -2595,6 +2915,29 @@ class MainActivity : Activity() {
             refreshFrpStatus()
             handler.postDelayed(this, 1000L)
         }
+    }
+
+    override fun onBackPressed() {
+        // 层级返回：详情 → 文件上級 → 首页 → 二次确认退出
+        if (resourceDetail != null) {
+            closeResourceDetail()
+            return
+        }
+        if (shownPage == 2 && fileCurrentDir.absolutePath != serverDir.absolutePath) {
+            goParent()
+            return
+        }
+        if (shownPage != 0) {
+            showPage(0)
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (now - backArmedAt < 2000L) {
+            super.onBackPressed()
+            return
+        }
+        backArmedAt = now
+        dot(L.t("back_exit_hint"))
     }
 
     private fun startTicking() {

@@ -9,6 +9,7 @@
     {
       "id": "sscanf",
       "name": "sscanf 字符串解析",
+      "name_en": "sscanf string parsing",
       "version": "2.15.1",
       "kind": "component",
       "binary": "sscanf.so",
@@ -16,6 +17,7 @@
         "sscanf2.inc"
       ],
       "description": "从字符串里按格式提取整数、浮点、字符串、数组与枚举，比内置 sscanf 更快、格式更灵活。",
+      "description_en": "Extracts integers, floats, strings, arrays and enums from strings by format, faster and more flexible than the built-in sscanf.",
       "author": "Y-Less",
       "license": "MIT",
       "homepage": "https://github.com/Y-Less/sscanf",
@@ -24,6 +26,7 @@
     {
       "id": "streamer",
       "name": "Streamer 对象流",
+      "name_en": "Streamer object streaming",
       "version": "2.9.6",
       "kind": "component",
       "binary": "streamer.so",
@@ -31,6 +34,7 @@
         "streamer.inc"
       ],
       "description": "动态物体、区域、拾取物、3D 标签、检查点、Actor 的流式加载，只向玩家附近同步，大幅降低带宽。",
+      "description_en": "Streams dynamic objects, areas, pickups, 3D labels, checkpoints and actors only to nearby players, cutting bandwidth.",
       "author": "samp-incognito / open.mp",
       "license": "MPL-2.0",
       "homepage": "https://github.com/samp-incognito/samp-streamer-plugin",
@@ -39,6 +43,7 @@
     {
       "id": "sampvoice",
       "name": "SampVoice 语音",
+      "name_en": "SampVoice voice",
       "version": "3.2.0",
       "kind": "component",
       "binary": "sampvoice.so",
@@ -46,6 +51,7 @@
         "sampvoice.inc"
       ],
       "description": "语音聊天开发套件：近距语音与全局语音流，支持 3D 音效与音效流控制。",
+      "description_en": "Voice chat SDK: proximity and global voice streams with 3D audio and stream control.",
       "author": "AmyrAhmady",
       "license": "MIT",
       "homepage": "https://github.com/AmyrAhmady/sampvoice",
@@ -54,6 +60,7 @@
     {
       "id": "mysql",
       "name": "omp-MySQL 数据库",
+      "name_en": "omp-MySQL database",
       "version": "1.1.0",
       "kind": "component",
       "binary": "omp-mysql.so",
@@ -61,6 +68,7 @@
         "omp-mysql.inc"
       ],
       "description": "现代 MySQL/MariaDB 组件：强制 TLS、预处理语句、Argon2id 密码哈希，附 Model 数据层 API。",
+      "description_en": "Modern MySQL/MariaDB component: enforced TLS, prepared statements, Argon2id password hashing and a Model data layer.",
       "author": "Mac-Andreas",
       "license": "MIT",
       "homepage": "https://github.com/Mac-Andreas/omp-MySQL",
@@ -71,6 +79,7 @@
     {
       "id": "filemanager",
       "name": "FileManager 文件管理",
+      "name_en": "FileManager file I/O",
       "version": "1.4",
       "kind": "plugin",
       "binary": "filemanager.so",
@@ -78,6 +87,7 @@
         "filemanager.inc"
       ],
       "description": "给脚本提供文件与目录操作：打开、读、写、删除、列目录，64 位安全句柄。",
+      "description_en": "File and directory operations for scripts: open, read, write, delete, list, with 64-bit safe handles.",
       "author": "JaTochNietDan",
       "license": "MIT",
       "homepage": "https://github.com/JaTochNietDan/SA-MP-FileManager",
@@ -88,6 +98,7 @@
     {
       "id": "mapandreas",
       "name": "MapAndreas 地面高度",
+      "name_en": "MapAndreas ground height",
       "version": "1.2",
       "kind": "plugin",
       "binary": "mapandreas.so",
@@ -95,6 +106,7 @@
         "mapandreas.inc"
       ],
       "description": "加载高度图并查询任意坐标的地面高度，常用于防飞天、防穿地与落点判定。",
+      "description_en": "Loads a heightmap and queries ground height at any coordinate; useful for anti-airbreak, anti-fall-through and landing checks.",
       "author": "Kalcor / Mauzen / philip1337",
       "license": "MIT",
       "homepage": "https://github.com/philip1337/samp-plugin-mapandreas",
@@ -105,6 +117,7 @@
     {
       "id": "colandreas",
       "name": "ColAndreas 碰撞检测",
+      "name_en": "ColAndreas collision detection",
       "version": "1.5.0",
       "kind": "plugin",
       "binary": "colandreas.so",
@@ -112,6 +125,7 @@
         "colandreas.inc"
       ],
       "description": "用 Bullet 物理引擎在服务端模拟圣安地列斯世界的碰撞：射线检测、地面高度、动态对象碰撞与建筑移除，让服务器知道游戏环境本身。需要 ColAndreas.cadb 地图数据（官方 Wizard 从 GTA:SA 生成）。",
+      "description_en": "Simulates San Andreas world collision server-side with the Bullet engine: ray casts, ground height, dynamic object collision and building removal. Requires the ColAndreas.cadb map data (generated from GTA:SA with the official Wizard).",
       "author": "[uL]Pottus / [uL]Chris42O / [uL]Slice",
       "license": "GPL-3.0",
       "homepage": "https://github.com/Pottus/ColAndreas",
@@ -120,6 +134,7 @@
     {
       "id": "pawn-requests",
       "name": "pawn-requests 网络请求",
+      "name_en": "pawn-requests HTTP client",
       "version": "0.8.7",
       "kind": "plugin",
       "binary": "requests.so",
@@ -130,6 +145,7 @@
         "status_codes.inc"
       ],
       "description": "HTTP(S) 客户端：发起 GET/POST 等请求，回调处理响应文本与 JSON。",
+      "description_en": "HTTP(S) client: send GET/POST requests and handle response text and JSON in callbacks.",
       "author": "Southclaws",
       "license": "MIT",
       "homepage": "https://github.com/Southclaws/pawn-requests",
@@ -141,12 +157,14 @@
     {
       "id": "pawn-json",
       "name": "pawn-json JSON 库",
+      "name_en": "pawn-json JSON library",
       "version": "1.4.1",
       "kind": "library",
       "binary": "",
       "includes": [],
       "flat": true,
       "description": "Pawn 的 JSON 解析与生成库：解析任意 JSON 文本、按路径取值、构造与序列化对象数组。",
+      "description_en": "JSON parsing and generation for Pawn: parse any JSON text, read by path, build and serialize objects and arrays.",
       "author": "Southclaws",
       "license": "MIT",
       "homepage": "https://github.com/Southclaws/pawn-json",
@@ -155,12 +173,14 @@
     {
       "id": "pawn-errors",
       "name": "pawn-errors 错误处理",
+      "name_en": "pawn-errors error handling",
       "version": "1.2.3",
       "kind": "library",
       "binary": "",
       "includes": [],
       "flat": true,
       "description": "类 C/Go 的错误处理：用 Err 值与 try/catch 风格宏替代到处写返回值判断。",
+      "description_en": "C/Go-style error handling: Err values and try/catch macros instead of return checks everywhere.",
       "author": "Southclaws",
       "license": "MIT",
       "homepage": "https://github.com/Southclaws/pawn-errors",
@@ -169,12 +189,14 @@
     {
       "id": "amx-asm",
       "name": "AMX Assembly 反射库",
+      "name_en": "AMX Assembly reflection",
       "version": "1.0",
       "kind": "library",
       "binary": "",
       "includes": [],
       "flat": true,
       "description": "AMX 汇编级反射：读取函数名与行号、遍历调用栈、动态调用与内存读写（崩溃追踪类脚本的基础库）。",
+      "description_en": "AMX assembly-level reflection: function names and line numbers, call stack walking, dynamic calls and memory access (basis for crash tracer scripts).",
       "author": "Zeex / pawn-lang",
       "license": "Apache-2.0",
       "homepage": "https://github.com/pawn-lang/amx_assembly",
@@ -183,6 +205,7 @@
     {
       "id": "ysi",
       "name": "YSI 工具库",
+      "name_en": "YSI utility library",
       "version": "5.10.0006",
       "kind": "library",
       "binary": "",
@@ -201,6 +224,7 @@
         "amx"
       ],
       "description": "Pawn 大型工具库：y_hooks 钩子、y_timers 定时器、y_va 变参、y_iterate 迭代器等 400+ 头文件。",
+      "description_en": "Large Pawn utility library: y_hooks, y_timers, y_va, y_iterate and 400+ headers.",
       "author": "YSI team (Y-Less)",
       "license": "MPL-2.0",
       "homepage": "https://github.com/pawn-lang/YSI-Includes",
