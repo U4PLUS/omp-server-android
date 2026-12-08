@@ -1,0 +1,82 @@
+name: plugin-colandreas
+
+# 只构建 ColAndreas（arm64）用于移植迭代与冒烟测试；正式出包仍走 build.yml。
+# 依赖：NDK + Bullet 2.89 静态库（本脚本内构建，命中缓存则秒过）。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NDK_VERSION: 27.2.12479018
+  OMP_TOOLCHAIN_FILE: ${{ github.workspace }}/build/toolchain-arm64.cmake
+
+jobs:
+  build:
+    name: 构建 colandreas (arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Android NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;${{ env.NDK_VERSION }}'
+
+      - name: 定位 NDK + 构建工具
+        run: |
+          NDK_PATH="$(ls -d "$ANDROID_SDK_ROOT"/ndk/* | head -n1)"
+          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build cmake
+          cmake --version | head -1
+
+      - name: 缓存 Bullet 静态库
+        uses: actions/cache@v4
+        with:
+          path: plugins/colandreas/bullet
+          key: colandreas-bullet-2.89-${{ runner.os }}-${{ hashFiles('plugins/colandreas/build-android.sh') }}
+
+      - name: 构建 colandreas.so
+        run: bash plugins/colandreas/build-android.sh
+
+      - name: 校验产物
+        run: |
+          NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$NDK_BIN/llvm-readelf" -h plugins/colandreas/colandreas.so | grep -E 'Class|Machine'
+          "$NDK_BIN/llvm-readelf" -d plugins/colandreas/colandreas.so | grep NEEDED || true
+          ls -l plugins/colandreas/colandreas.so plugins/colandreas/colandreas.inc
+
+      - name: 校验合成碰撞库可复现
+        run: |
+          python3 tests/colandreas/make_cadb.py /tmp/ColAndreas.cadb
+          cmp tests/colandreas/ColAndreas.cadb /tmp/ColAndreas.cadb
+          ls -l tests/colandreas/ColAndreas.cadb
+
+      # 用官方预编译 pawncc（与设备内置同版本 3.10.11）编译冒烟测试脚本，
+      # 保证 tests/pawn/colandreas_test.pwn 与 colandreas.inc 的 API 始终一致。
+      - name: 编译测试脚本 (pawncc)
+        run: |
+          curl -fsSL -o /tmp/pawnc.tar.gz \
+            https://github.com/openmultiplayer/compiler/releases/download/v3.10.11/pawnc-3.10.11-linux.tar.gz
+          mkdir -p /tmp/pawnc && tar xf /tmp/pawnc.tar.gz -C /tmp/pawnc
+          PC="$(find /tmp/pawnc -name pawncc -type f | head -1)"
+          echo "pawncc: $PC"
+          PCLIB="$(dirname "$(find /tmp/pawnc -name 'libpawnc.so*' | head -1)")"
+          export LD_LIBRARY_PATH="$PCLIB:$(dirname "$PC"):${LD_LIBRARY_PATH:-}"
+          "$PC" tests/pawn/colandreas_test.pwn \
+            -i"$PWD/android-app/assets/server/pawncc/include" \
+            -i"$PWD/plugins/colandreas" \
+            -o"$PWD/plugins/colandreas/colandreas_test.amx"
+          ls -l plugins/colandreas/colandreas_test.amx
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: colandreas-arm64
+          path: |
+            plugins/colandreas/colandreas.so
+            plugins/colandreas/colandreas.inc
+            plugins/colandreas/colandreas_test.amx
+            tests/colandreas/ColAndreas.cadb
+          retention-days: 7

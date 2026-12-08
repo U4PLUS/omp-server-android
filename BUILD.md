@@ -50,14 +50,15 @@ export KOTLINC_HOME=/path/to/kotlinc
 - **内核 + 22 组件 + pawncc**：CI 上**每次从源码构建**（`build/build-native.sh`），同时验证代码可用性。
 - **第三方插件**：
   - 轻依赖（filemanager、mapandreas、sscanf）：从源码构建。
-  - 重依赖（sampvoice、streamer、pawn-requests）：依赖未 vendored 的第三方库
-    （omp-net / omp-gdk / eigen / boost / cpprestsdk），依赖缺失时**自动跳过并警告**，不阻塞整体构建。
+  - 重依赖（sampvoice、streamer、pawn-requests、colandreas）：依赖未 vendored 的第三方库
+    （omp-net / omp-gdk / eigen / boost / cpprestsdk / Bullet），依赖缺失时**自动跳过并警告**，不阻塞整体构建。
+    colandreas 的 Bullet 2.89 由插件脚本自行下载并静态编译（CI 缓存 `plugins/colandreas/bullet`）。
     如需本地构建，先填充各自 `lib/` 目录或设置对应环境变量（见插件脚本注释）。
   - **插件与核心分离**：每个插件输出到 `components-bundle/plugins/<name>/`，CI 打成独立
     `plugin-<name>.zip`；**APK 默认只含内置组件，不含第三方插件**。
   - 设备上安装插件（也可用 MCP 的 `fs_upload` 传 base64）：
     - **open.mp 组件**（sscanf、sampvoice、streamer）→ `server/components/`
-    - **传统 SA-MP 插件**（filemanager、mapandreas、pawn-requests）→ `server/plugins/`，
+    - **传统 SA-MP 插件**（filemanager、mapandreas、pawn-requests、colandreas）→ `server/plugins/`，
       并把文件名加入 `config.json` 的 `pawn.legacy_plugins`
       （如 `["mapandreas.so","requests.so","filemanager.so"]`）。
       注意：filemanager 虽然源码在 `plugins/` 且看着像组件，但它用 samp-plugin-sdk 构建，
@@ -185,6 +186,45 @@ bash plugins/mysql/build-android.sh      # 产物：plugins/mysql/omp-mysql.so +
    → `[ok] 查询返回 3 行` → `[PASS] 读回 3 行，数据链路正常`。
 
 > 脚本内含测试库明文凭据，仅供测试环境使用；测试完请从 `side_scripts` 移除，否则每次启动都会执行。
+
+## ColAndreas 插件（碰撞检测）
+
+上游 [`Pottus/ColAndreas`](https://github.com/Pottus/ColAndreas) v1.5.0（GPL-3.0）。
+官方只发 x86 的 `ColAndreas.so`，Android bionic 无法加载；这里用 NDK 重编，并把
+Bullet 2.89 静态链入，`NEEDED` 只剩 `libc++_shared/libm/libdl/libc`。
+
+```bash
+export ANDROID_NDK_HOME=/path/to/android-ndk
+bash plugins/colandreas/build-android.sh
+# 产物：plugins/colandreas/colandreas.so + colandreas.inc
+```
+
+- **源码补丁**：上游 `src/SDK/amx/sclinux.h` 依赖 glibc 的 `__BYTE_ORDER`，
+  bionic 不提供；脚本在构建时自动补一段 `__ANDROID__` 分支（不动仓库里的上游源码）。
+- **构建方式**：上游 `CMakeLists.txt` 硬编码 `-m32`，不能直接用于 Android；
+  脚本直接用 NDK clang++ 编译 `src/*.cpp` + `src/SDK/*.cpp`，并链接自建的
+  Bullet `BulletDynamics/BulletCollision/LinearMath` 静态库。
+- **安装**：`colandreas.so` → `plugins/`（传统插件，写入 `pawn.legacy_plugins`）；
+  `colandreas.inc` → `pawncc/include/`。
+- **运行时数据**：需要 `scriptfiles/colandreas/ColAndreas.cadb`。
+  正式地图数据由上游 Windows 版 **Wizard** 从 GTA:SA 提取生成（受版权限制，
+  **不随资源包分发**）；资源页安装后只含插件本体与头文件，cadb 需用户自备。
+
+### 冒烟测试
+
+`tests/colandreas/make_cadb.py` 生成一个 74 字节的合成碰撞库（模型 3000，
+盒体中心 `(0,0,495)`、半长 `(200,200,5)`，顶面 `z=500`），
+`tests/pawn/colandreas_test.pwn` 依次验证：`CA_Init` → 射线命中/未命中 →
+包围盒 → 欧拉角/四元数互转 → 法线射线 → 接触检测 → 动态对象增删 → 多射线接口。
+
+1. 生成并部署数据：`python3 tests/colandreas/make_cadb.py` →
+   `scriptfiles/colandreas/ColAndreas.cadb`
+2. 编译：`plugin-colandreas` 工作流会自动用官方 pawncc 3.10.11 编译测试脚本；
+   手动编译：`pawncc tests/pawn/colandreas_test.pwn -i<include 目录> -iplugins/colandreas -o<输出>.amx`
+3. 部署：`.amx` → `filterscripts/`，`pawn.side_scripts` 加 `filterscripts/colandreas_test`；
+   `colandreas.so` → `plugins/` 并加入 `pawn.legacy_plugins`。
+4. 重启服务器，日志应出现 `ColAndreas Loaded` / `Loaded collision data.`，
+   随后是逐项 `[PASS]` 与 `结果: 全部通过`。
 
 ## 资源包格式（面向资源市场）
 

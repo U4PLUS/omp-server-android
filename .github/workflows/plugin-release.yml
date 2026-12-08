@@ -21,6 +21,7 @@ on:
           - pawn-requests
           - filemanager
           - mapandreas
+          - colandreas
       publish:
         description: '构建成功后更新 tag packages'
         type: boolean

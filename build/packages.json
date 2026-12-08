@@ -103,6 +103,21 @@
       ]
     },
     {
+      "id": "colandreas",
+      "name": "ColAndreas 碰撞检测",
+      "version": "1.5.0",
+      "kind": "plugin",
+      "binary": "colandreas.so",
+      "includes": [
+        "colandreas.inc"
+      ],
+      "description": "用 Bullet 物理引擎在服务端模拟圣安地列斯世界的碰撞：射线检测、地面高度、动态对象碰撞与建筑移除，让服务器知道游戏环境本身。需要 ColAndreas.cadb 地图数据（官方 Wizard 从 GTA:SA 生成）。",
+      "author": "[uL]Pottus / [uL]Chris42O / [uL]Slice",
+      "license": "GPL-3.0",
+      "homepage": "https://github.com/Pottus/ColAndreas",
+      "requires": []
+    },
+    {
       "id": "pawn-requests",
       "name": "pawn-requests 网络请求",
       "version": "0.8.7",

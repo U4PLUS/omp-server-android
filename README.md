@@ -23,8 +23,9 @@ android-app/            安卓 APP 工程（Kotlin 源码/清单/资源/打包�
 android-app/assets/server/   服务器运行时资源（config.json、组件清单、pawncc/include、gamemode 样例）
 pawn-include/           open.mp 官方 Pawn include 集
 build/                  标准化构建脚本（toolchain-arm64.cmake、build-native.sh、build-apk.sh）
-plugins/                第三方插件/组件源码（filemanager/mapandreas/pawn-requests/sampvoice/sscanf/streamer/mysql）
-tests/pawn/             Pawn 冒烟测试脚本（如 mysql_test.pwn）
+plugins/                第三方插件/组件源码（filemanager/mapandreas/pawn-requests/sampvoice/sscanf/streamer/mysql/colandreas）
+tests/pawn/             Pawn 冒烟测试脚本（如 mysql_test.pwn、colandreas_test.pwn）
+tests/colandreas/       ColAndreas 合成碰撞库生成脚本与测试数据
 .github/workflows/      CI（build.yml → Pre-Release；release.yml → 正式 Release）
 AirportSpawn.pwn        示例游戏模式（机场出生 + /c 刷车）
 ```
