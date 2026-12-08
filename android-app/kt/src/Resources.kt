@@ -46,7 +46,8 @@ object Resources {
         val binary: String,
         val installTo: String,     // components | plugins
         val include: String?,      // 可选 Pawn 头文件
-        val path: String,          // catalog 里的相对路径 components/xxx.zip
+        val file: String,          // Release 资产名（下载用，如 mysql-1.1.0.zip）
+        val path: String,          // catalog 里的相对路径 components/xxx.zip（仅展示）
         val size: Long,
         val sha256: String,
         val binarySha256: String,
@@ -154,6 +155,7 @@ object Resources {
                     binary = File(bin).name,
                     installTo = e.optString("installTo", "components"),
                     include = e.optString("include", "").ifEmpty { null }?.let { File(it).name },
+                    file = e.optString("file", "").ifEmpty { File(e.optString("path", "")).name },
                     path = e.optString("path", "components/" + e.optString("file", "")),
                     size = e.optLong("size", 0L),
                     sha256 = e.optString("sha256", ""),
@@ -190,7 +192,7 @@ object Resources {
         val zip = File(ctx.cacheDir, "pkg_${p.id}_${p.version}.zip")
         try {
             onProgress(0)
-            if (!download(p.path, zip, onProgress)) {
+            if (!download(p.file, zip, onProgress)) {
                 return Result.Err(L.t("res_err_download"))
             }
             if (p.sha256.isNotEmpty()) {
@@ -216,7 +218,7 @@ object Resources {
             try {
                 conn = (URL(src).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 15000
-                    readTimeout = 60000
+                    readTimeout = 30000
                     instanceFollowRedirects = true
                     setRequestProperty("User-Agent", "omp-android-resources")
                 }
