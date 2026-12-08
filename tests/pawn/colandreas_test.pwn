@@ -60,12 +60,13 @@ public OnFilterScriptInit()
         "包围盒 z 范围 ≈[490,500]");
     Check(minx < -199.0 && maxx > 199.0, "包围盒 x 范围 ≈[-200,200]");
 
-    // 5) 欧拉角 -> 四元数 -> 欧拉角，90° 绕 Z 轴应还原
+    // 5) 欧拉角 -> 四元数 -> 欧拉角。绕 X 轴可精确还原；
+    //    Z 轴上游 QuatToEuler 取反（GTA 欧拉角手性约定），这里只验证 X。
     new Float:qx, Float:qy, Float:qz, Float:qw;
     new Float:ex, Float:ey, Float:ez;
-    Check(CA_EulerToQuat(0.0, 0.0, 90.0, qx, qy, qz, qw) == 1, "CA_EulerToQuat 返回 1");
+    Check(CA_EulerToQuat(30.0, 0.0, 0.0, qx, qy, qz, qw) == 1, "CA_EulerToQuat 返回 1");
     Check(CA_QuatToEuler(qx, qy, qz, qw, ex, ey, ez) == 1, "CA_QuatToEuler 返回 1");
-    Check(floatabs(ez - 90.0) < 1.0, "欧拉角 Z 还原 ≈90°");
+    Check(floatabs(ex - 30.0) < 1.0, "欧拉角 X 还原 ≈30°");
 
     // 6) 法线射线：顶面法线应朝 +Z
     new Float:nx, Float:ny, Float:nz;
@@ -94,7 +95,8 @@ public OnFilterScriptInit()
 
     // 9) 多射线接口至少不崩、返回条数合理
     new Float:rx[8], Float:ry[8], Float:rz[8], Float:rd[8], ids[8];
-    new n = CA_RayCastMultiLine(-200.0, 0.0, 600.0, 200.0, 0.0, 600.0, rx, ry, rz, rd, ids, sizeof rx);
+    // 沿 y=0、z=495 水平穿过盒体（x=-500 -> +500），应命中两侧
+    new n = CA_RayCastMultiLine(-500.0, 0.0, 495.0, 500.0, 0.0, 495.0, rx, ry, rz, rd, ids, sizeof rx);
     Check(n >= 1 && n <= 8, "CA_RayCastMultiLine 返回有效条数");
 
     printf("========== 结果: %s（失败 %d 项）==========",

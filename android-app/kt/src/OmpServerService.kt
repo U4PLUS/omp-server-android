@@ -113,7 +113,7 @@ class OmpServerService : Service() {
             log("=== session ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())} ===")
             log("Data dir : ${dir.absolutePath}")
 
-            val assetVer = "244"
+            val assetVer = "245"
             val verFile = File(dir, ".asset_ver")
             // 每次启动都执行增量释放：
             //  - components / pawncc：逐文件比对，缺失才写（见 ensureRequiredAssets）
@@ -585,6 +585,10 @@ class OmpServerService : Service() {
     private fun ensureRequiredAssets(dir: File) {
         syncOfficialComponents(dir)
         copyMissing("server/pawncc", File(dir, "pawncc"))
+        // 官方 include 必须随内核版本覆盖：open.mp 升级会新增/删除原生函数，
+        // 旧头文件会让脚本编译出与内核不匹配的调用。只覆盖 APK 自带的官方 .inc，
+        // 用户或资源包装的额外头文件（YSI、插件 .inc）不受影响。
+        val incCount = syncOfficialIncludes(dir)
         // 运行时库必须用 APK 内置版本覆盖：旧版本曾把它拷进 plugins/，
         // 那些副本未做 DT_AARCH64_BTI_PLT 修补，会让 bionic 打印 unused DT entry。
         copyAlways("server/libs", File(dir, "libs"))
@@ -592,7 +596,41 @@ class OmpServerService : Service() {
         listOf("libc++_shared.so", "libcpprest.so", "libcpprest.so.2.10").forEach { n ->
             try { File(File(dir, "plugins"), n).delete() } catch (e: Exception) {}
         }
-        log("ensured required assets (components/pawncc/libs)")
+        log("ensured required assets (components/pawncc/libs, includes=$incCount)")
+    }
+
+    /** 覆盖式同步 APK 内置的官方 Pawn include，返回写入的文件数。 */
+    private fun syncOfficialIncludes(dir: File): Int = try {
+        overwriteDir("server/pawncc/include", File(dir, "pawncc/include"))
+    } catch (e: Exception) {
+        log("syncOfficialIncludes: ${e.message}")
+        0
+    }
+
+    /** 递归强制覆盖：assets 里每个文件都写到目标同名位置（目录按需创建）。 */
+    private fun overwriteDir(path: String, target: File): Int {
+        val am = assets
+        val entries = am.list(path) ?: return 0
+        if (!target.isDirectory && !target.mkdirs() && !target.isDirectory) return 0
+        var written = 0
+        for (e in entries) {
+            val child = "$path/$e"
+            val out = File(target, e)
+            if (am.list(child) != null) {
+                written += overwriteDir(child, out)
+                continue
+            }
+            try {
+                am.open(child).use { input -> FileOutputStream(out).use { os ->
+                    val buf = ByteArray(65536)
+                    while (true) { val n = input.read(buf); if (n <= 0) break; os.write(buf, 0, n) }
+                } }
+                written++
+            } catch (ex: Exception) {
+                log("overwrite $child: ${ex.message}")
+            }
+        }
+        return written
     }
 
     /**

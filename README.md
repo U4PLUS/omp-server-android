@@ -21,7 +21,7 @@
 open.mp/                open.mp 服务器内核源码（含 lib/pawn 编译器源码）
 android-app/            安卓 APP 工程（Kotlin 源码/清单/资源/打包脚本）
 android-app/assets/server/   服务器运行时资源（config.json、组件清单、pawncc/include、gamemode 样例）
-pawn-include/           open.mp 官方 Pawn include 集
+pawn-include/           旧版 SA-MP include（a_*.inc，参考用，不参与构建）
 build/                  标准化构建脚本（toolchain-arm64.cmake、build-native.sh、build-apk.sh）
 plugins/                第三方插件/组件源码（filemanager/mapandreas/pawn-requests/sampvoice/sscanf/streamer/mysql/colandreas）
 tests/pawn/             Pawn 冒烟测试脚本（如 mysql_test.pwn、colandreas_test.pwn）

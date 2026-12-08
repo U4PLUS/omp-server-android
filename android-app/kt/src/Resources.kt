@@ -67,6 +67,8 @@ object Resources {
         val sha256: String,
         val binarySha256: String,
         val description: String,
+        val nameEn: String,          // 可选：英文名称（缺省回退 name）
+        val descriptionEn: String,   // 可选：英文介绍（缺省回退 description）
         val author: String,
         val license: String,
         val homepage: String,
@@ -76,6 +78,11 @@ object Resources {
         val isComponent: Boolean get() = kind == "component"
         val isPlugin: Boolean get() = kind == "plugin"
         val isLibrary: Boolean get() = kind == "library"
+
+        /** 展示名/介绍：英文界面优先用 catalog 的 *_en 字段，缺失回退原文。 */
+        val displayName: String get() = if (L.lang == "en" && nameEn.isNotEmpty()) nameEn else name
+        val displayDescription: String
+            get() = if (L.lang == "en" && descriptionEn.isNotEmpty()) descriptionEn else description
 
         /** 组件/插件的默认落盘路径。 */
         val binaryPath: String get() = "$installTo/$binary"
@@ -228,6 +235,8 @@ object Resources {
                     sha256 = e.optString("sha256", ""),
                     binarySha256 = e.optString("binarySha256", ""),
                     description = e.optString("description", ""),
+                    nameEn = e.optString("name_en", ""),
+                    descriptionEn = e.optString("description_en", ""),
                     author = e.optString("author", ""),
                     license = e.optString("license", ""),
                     homepage = e.optString("homepage", ""),

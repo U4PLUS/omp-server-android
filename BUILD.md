@@ -70,6 +70,11 @@ export KOTLINC_HOME=/path/to/kotlinc
     （文件名 + sha256），APK 打到 `assets/server/components.manifest`；服务每次启动会按清单
     **强制覆盖**这些内置组件（同步上游 open.mp 修复），清单之外的文件（用户自加）保持不动。
     旧包没有清单时退回“只补缺失文件”的行为。
+  - **官方 Pawn include 同样随 App 覆盖**：`assets/server/pawncc/include/` 是当前内核
+    （open.mp 1.6.7）发布包里的 `qawno/include` 原文（36 个 `.inc`，另含我们的 `omp-mysql.inc`）。
+    服务每次启动会把它们**覆盖写回** `server/pawncc/include/`，保证脚本头文件与内核原生函数一致；
+    只覆盖这些官方文件，YSI、插件自带的 `.inc` 不会被删除或改动。
+    升级内核时须同步更新这个目录（源：open.mp release 的 `Server/qawno/include/`）。
 - **frpc / libcpprest / libc++_shared**：frpc 从 Go 源码构建，libcpprest 由 pawn-requests
   依赖链编译并 strip，libc++_shared 取自 NDK；APK 里统一放 `assets/server/libs/`。
 
