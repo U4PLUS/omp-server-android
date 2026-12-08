@@ -3,6 +3,11 @@
 
 用法:
   python3 build/package-plugins.py components-bundle packages [commit]
+  python3 build/package-plugins.py components-bundle packages [commit] \
+      --only mysql --catalog old/catalog.json
+
+  --only <id>        只打包指定条目（用于单插件发布）
+  --catalog <path>   与已有 catalog 合并：同 id 的条目被替换，其余保留
 
 产物:
   packages/components/<id>-<version>.zip   open.mp 原生组件
@@ -35,16 +40,35 @@ def main():
     if len(sys.argv) < 3:
         print(__doc__)
         return 2
-    bundle = sys.argv[1]
-    outdir = sys.argv[2]
-    commit = sys.argv[3] if len(sys.argv) > 3 else ""
+    args = sys.argv[1:]
+    only = None
+    merge_catalog = None
+    if "--only" in args:
+        i = args.index("--only")
+        only = args[i + 1]
+        del args[i:i + 2]
+    if "--catalog" in args:
+        i = args.index("--catalog")
+        merge_catalog = args[i + 1]
+        del args[i:i + 2]
+    bundle = args[0]
+    outdir = args[1]
+    commit = args[2] if len(args) > 2 else ""
     reg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "packages.json")
     reg = json.load(open(reg_path, encoding="utf-8"))
 
     built_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     entries = []
 
-    for pkg in reg["packages"]:
+    if only:
+        reg_pkgs = [p for p in reg["packages"] if p["id"] == only]
+        if not reg_pkgs:
+            print(f"错误: packages.json 里没有 id={only}", file=sys.stderr)
+            return 2
+    else:
+        reg_pkgs = reg["packages"]
+
+    for pkg in reg_pkgs:
         pid = pkg["id"]
         binary = pkg["binary"]
         src = os.path.join(bundle, "plugins", pid, binary)
@@ -107,22 +131,38 @@ def main():
         entries.append(entry)
         print(f"  {install_to}/{zip_name}  ({entry['size']} B)")
 
+    packages = entries
+    old_commit = ""
+    if merge_catalog and os.path.isfile(merge_catalog):
+        old = json.load(open(merge_catalog, encoding="utf-8"))
+        old_commit = old.get("commit", "")
+        new_ids = {e["id"] for e in entries}
+        merged = [e for e in old.get("packages", []) if e["id"] not in new_ids]
+        merged.extend(entries)
+        # 保持注册表顺序，未知的旧条目追加在后
+        order = {p["id"]: n for n, p in enumerate(reg["packages"])}
+        merged.sort(key=lambda e: order.get(e["id"], 999))
+        packages = merged
+        print(f"  合并 catalog: 保留 {len(merged) - len(entries)} 条，替换/新增 {len(entries)} 条")
+    if not commit:
+        commit = old_commit
+
     catalog = {
         "schema": SCHEMA,
         "generatedAt": built_at,
         "coreVersion": reg["core"],
         "abi": reg["abi"],
         "commit": commit,
-        "count": len(entries),
-        "packages": entries,
+        "count": len(packages),
+        "packages": packages,
     }
     os.makedirs(outdir, exist_ok=True)
     with open(os.path.join(outdir, "catalog.json"), "w", encoding="utf-8") as f:
         json.dump(catalog, f, ensure_ascii=False, indent=2)
 
-    comps = sum(1 for e in entries if e["kind"] == "component")
-    plugs = len(entries) - comps
-    print(f"catalog.json: {len(entries)} 个资源（组件 {comps} / 插件 {plugs}）")
+    comps = sum(1 for e in packages if e["kind"] == "component")
+    plugs = len(packages) - comps
+    print(f"catalog.json: {len(packages)} 个资源（组件 {comps} / 插件 {plugs}）")
     return 0
 
 

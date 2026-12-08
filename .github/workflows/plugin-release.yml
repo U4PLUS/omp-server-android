@@ -1,0 +1,177 @@
+name: plugin-release
+
+# 只构建「一个」插件/组件并发布到资源市场（滚动 tag packages）。
+# 用于单插件迭代：几分钟出包，不触发 build.yml 的全量 native（30–40 分钟）。
+#
+# 打包仍走统一的 build/package-plugins.py（manifest + catalog + sha256），
+# 并用 --only/--catalog 只替换该条 catalog 记录，其余条目保持不变。
+
+on:
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: '要构建的插件/组件目录名'
+        required: true
+        type: choice
+        options:
+          - mysql
+          - streamer
+          - sscanf
+          - sampvoice
+          - pawn-requests
+          - filemanager
+          - mapandreas
+      publish:
+        description: '构建成功后更新 tag packages'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  NDK_VERSION: 27.2.12479018
+  DEPS: ${{ github.workspace }}/build/plugin-deps
+  OMP_TOOLCHAIN_FILE: ${{ github.workspace }}/build/toolchain-arm64.cmake
+
+jobs:
+  build:
+    name: 构建 ${{ inputs.plugin }} (arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Android NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;${{ env.NDK_VERSION }}'
+
+      - name: 定位 NDK + 构建工具
+        run: |
+          NDK_PATH="$(ls -d "$ANDROID_SDK_ROOT"/ndk/* | head -n1)"
+          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "OMP_SDK=$GITHUB_WORKSPACE/open.mp" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build cmake
+          cmake --version | head -1
+
+      - name: 缓存第三方依赖
+        if: inputs.plugin == 'mysql' || inputs.plugin == 'pawn-requests'
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.DEPS }}
+          key: plugin-deps-${{ inputs.plugin }}-${{ runner.os }}-${{ hashFiles('build/build-pawnreq-deps.sh') }}
+
+      - name: 准备依赖（按插件类型）
+        env:
+          PLUGIN: ${{ inputs.plugin }}
+        run: |
+          set -e
+          case "$PLUGIN" in
+            mysql)
+              export OMP_PLUGIN_DEPS="$DEPS"
+              PAWNREQ_ONLY_OPENSSL=1 bash ./build/build-pawnreq-deps.sh
+              echo "OMP_PLUGIN_DEPS=$DEPS" >> "$GITHUB_ENV"
+              echo "OMP_PLUGIN_OPENSSL=$DEPS/openssl" >> "$GITHUB_ENV"
+              ;;
+            pawn-requests)
+              bash ./build/fetch-plugin-deps.sh
+              LOG="$RUNNER_TEMP/deps.log"
+              bash ./build/build-pawnreq-deps.sh 2>&1 | tee "$LOG"
+              {
+                echo "OMP_PLUGIN_DEPS=$(sed -n 's/^OMP_PLUGIN_DEPS=//p' "$LOG" | tail -1)"
+                echo "OMP_PLUGIN_OPENSSL=$(sed -n 's/^OMP_PLUGIN_OPENSSL=//p' "$LOG" | tail -1)"
+              } >> "$GITHUB_ENV"
+              ;;
+            streamer|sampvoice)
+              bash ./build/fetch-plugin-deps.sh
+              ;;
+            *)
+              echo "无额外依赖"
+              ;;
+          esac
+
+      - name: 构建 ${{ inputs.plugin }}
+        env:
+          PLUGIN: ${{ inputs.plugin }}
+        run: |
+          set -e
+          test -f "plugins/$PLUGIN/build-android.sh" || { echo "缺少 plugins/$PLUGIN/build-android.sh"; exit 1; }
+          bash "plugins/$PLUGIN/build-android.sh"
+
+      - name: 收集产物到 bundle
+        env:
+          PLUGIN: ${{ inputs.plugin }}
+        run: |
+          set -e
+          out="components-bundle/plugins/$PLUGIN"
+          mkdir -p "$out"
+          find "plugins/$PLUGIN" -maxdepth 3 -name '*.so' -newermt '-30 minutes' \
+            -not -path '*/src/*' -not -path '*/build-*/*' \
+            -exec cp {} "$out/" \; 2>/dev/null || true
+          find "plugins/$PLUGIN" -maxdepth 2 -name '*.inc' -exec cp {} "$out/" \; 2>/dev/null || true
+          ls -l "$out"
+          test -n "$(ls -A "$out")" || { echo "没有收集到任何产物"; exit 1; }
+
+      - name: 取现有 catalog（用于合并）
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dl
+          gh release download packages --pattern catalog.json --dir dl --clobber || true
+          ls -l dl || true
+
+      - name: 打包（统一格式：manifest + catalog）
+        env:
+          PLUGIN: ${{ inputs.plugin }}
+        run: |
+          set -e
+          ARGS=""
+          [ -f dl/catalog.json ] && ARGS="--catalog dl/catalog.json"
+          python3 build/package-plugins.py components-bundle packages "$GITHUB_SHA" \
+            --only "$PLUGIN" $ARGS
+
+      - name: 校验包格式
+        run: |
+          set -e
+          python3 - <<'PY'
+          import json, os, zipfile
+          cat = json.load(open("packages/catalog.json", encoding="utf-8"))
+          print("catalog: count=%d commit=%s" % (cat["count"], cat["commit"]))
+          for e in cat["packages"]:
+              p = os.path.join("packages", e["path"])
+              if not os.path.isfile(p):
+                  print("  %-16s 未本次构建" % e["id"])
+                  continue
+              with zipfile.ZipFile(p) as z:
+                  names = z.namelist()
+                  bad = z.testzip()
+              need = ["manifest.json", e["binary"]] + ([e["include"]] if e.get("include") else [])
+              missing = [n for n in need if n not in names]
+              if bad or missing or any("/" in n for n in names):
+                  raise SystemExit("%s 格式错误: bad=%s missing=%s names=%s" % (e["id"], bad, missing, names))
+              print("  %-16s %-9s %-8s OK  %s" % (e["id"], e["kind"], e["version"], ",".join(names)))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-${{ inputs.plugin }}-arm64
+          path: |
+            packages/components/*.zip
+            packages/plugins/*.zip
+            packages/catalog.json
+          retention-days: 7
+
+      - name: 发布到 tag packages
+        if: inputs.publish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: packages
+          name: Resource Packages (components + plugins)
+          prerelease: true
+          make_latest: false
+          files: |
+            packages/catalog.json
+            packages/components/*.zip
+            packages/plugins/*.zip
