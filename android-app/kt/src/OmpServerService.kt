@@ -41,6 +41,9 @@ class OmpServerService : Service() {
         const val ACTION_FRPC_STOP = "com.openmp.app.FRPC_STOP"
         const val ACTION_FTP_TOGGLE = "com.openmp.app.FTP_TOGGLE"
         const val ACTION_MCP_APPLY = "com.openmp.app.MCP_APPLY"
+        const val ACTION_SYNC_ASSETS = "com.openmp.app.SYNC_ASSETS"
+        /** APK 内置服务器资源的版本；改动 assets/server 后需 +1。 */
+        const val ASSET_VER = "245"
     }
 
     private var serverProc: Process? = null
@@ -84,6 +87,7 @@ class OmpServerService : Service() {
             ACTION_FRPC_STOP -> { stopFrpc(); log("FRP stopped by user."); return START_STICKY }
             ACTION_FTP_TOGGLE -> { thread { startFtpServer() }; return START_STICKY }
             ACTION_MCP_APPLY -> { thread { applyMcpConfig(intent) }; return START_STICKY }
+            ACTION_SYNC_ASSETS -> { thread { syncAssetsOnly() }; return START_STICKY }
             else -> {
                 if (serverProc?.isAlive == true) { log("Server already running."); return START_STICKY }
                 startForeground(1, buildNotification("Starting..."))
@@ -113,7 +117,7 @@ class OmpServerService : Service() {
             log("=== session ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())} ===")
             log("Data dir : ${dir.absolutePath}")
 
-            val assetVer = "245"
+            val assetVer = ASSET_VER
             val verFile = File(dir, ".asset_ver")
             // 每次启动都执行增量释放：
             //  - components / pawncc：逐文件比对，缺失才写（见 ensureRequiredAssets）
@@ -599,9 +603,23 @@ class OmpServerService : Service() {
         log("ensured required assets (components/pawncc/libs, includes=$incCount)")
     }
 
+    /**
+     * 仅刷新官方 include 与资源版本号（App 启动时调用）。
+     * 服务器可能仍在运行，因此不动 components/libs 等已加载的二进制。
+     */
+    private fun syncAssetsOnly() {
+        try {
+            val dir = File(filesDir, "server").apply { mkdirs() }
+            val n = syncOfficialIncludes(dir)
+            try { File(dir, ".asset_ver").writeText(ASSET_VER) } catch (e: Exception) {}
+            log("official includes refreshed: $n files (v$ASSET_VER)")
+        } catch (e: Exception) {
+            log("syncAssetsOnly: ${e.message}")
+        }
+    }
+
     /** 覆盖式同步 APK 内置的官方 Pawn include，返回写入的文件数。 */
-    private fun syncOfficialIncludes(dir: File): Int = try {
-        overwriteDir("server/pawncc/include", File(dir, "pawncc/include"))
+    private fun syncOfficialIncludes(dir: File): Int = try {        overwriteDir("server/pawncc/include", File(dir, "pawncc/include"))
     } catch (e: Exception) {
         log("syncOfficialIncludes: ${e.message}")
         0

@@ -229,6 +229,7 @@ class MainActivity : Activity() {
             showPage(0)
             UpdateChecker.autoCheck(this) { showUpdateSheet(it) }
             maybeShowDisclaimer()
+            syncAssetsIfOutdated()
         } catch (t: Throwable) {
             android.util.Log.e("omp-ui", "MAIN UI FAILED", t)
             throw t
@@ -2915,6 +2916,25 @@ class MainActivity : Activity() {
             refreshFrpStatus()
             handler.postDelayed(this, 1000L)
         }
+    }
+
+    /**
+     * APK 更新后即使服务器未重启，也把官方 Pawn include 刷新到最新。
+     * 只同步 include，不碰运行中已加载的组件与库。
+     */
+    private fun syncAssetsIfOutdated() {
+        Thread {
+            try {
+                val verFile = File(filesDir, "server/.asset_ver")
+                val cur = try { verFile.readText().trim() } catch (e: Exception) { "" }
+                if (cur != OmpServerService.ASSET_VER) {
+                    startService(
+                        Intent(this, OmpServerService::class.java)
+                            .setAction(OmpServerService.ACTION_SYNC_ASSETS)
+                    )
+                }
+            } catch (e: Exception) {}
+        }.start()
     }
 
     override fun onBackPressed() {
