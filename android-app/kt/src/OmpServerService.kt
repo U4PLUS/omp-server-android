@@ -117,16 +117,13 @@ class OmpServerService : Service() {
             log("=== session ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())} ===")
             log("Data dir : ${dir.absolutePath}")
 
-            val assetVer = ASSET_VER
-            val verFile = File(dir, ".asset_ver")
             // 每次启动都执行增量释放：
             //  - components / pawncc：逐文件比对，缺失才写（见 ensureRequiredAssets）
             //  - gamemodes / filterscripts / npcmodes / frpc 等目录：目录已存在则整棵跳过
             //  - config.json 等文件：文件已存在则跳过
-            // 任何情况下都不覆盖用户已有文件。
+            // 任何情况下都不覆盖用户已有文件（官方 include 例外，见 ensureRequiredAssets）。
             copyIfAbsent("server", dir)
-            try { verFile.writeText(assetVer) } catch (e: Exception) {}
-            log("assets checked (incremental, v$assetVer): existing files kept")
+            log("assets checked (incremental): existing files kept")
             ensureRequiredAssets(dir)
             syncExternal(dir)
             mergeGamemodes(dir)
@@ -600,6 +597,10 @@ class OmpServerService : Service() {
         listOf("libc++_shared.so", "libcpprest.so", "libcpprest.so.2.10").forEach { n ->
             try { File(File(dir, "plugins"), n).delete() } catch (e: Exception) {}
         }
+        // 只有确实写入了 include 才记录版本号，避免复制失败后不再重试。
+        if (incCount > 0) {
+            try { File(dir, ".asset_ver").writeText(ASSET_VER) } catch (e: Exception) {}
+        }
         log("ensured required assets (components/pawncc/libs, includes=$incCount)")
     }
 
@@ -611,7 +612,10 @@ class OmpServerService : Service() {
         try {
             val dir = File(filesDir, "server").apply { mkdirs() }
             val n = syncOfficialIncludes(dir)
-            try { File(dir, ".asset_ver").writeText(ASSET_VER) } catch (e: Exception) {}
+            // 只有确实写入成功才记录版本号，避免复制失败后误以为已是最新。
+            if (n > 0) {
+                try { File(dir, ".asset_ver").writeText(ASSET_VER) } catch (e: Exception) {}
+            }
             log("official includes refreshed: $n files (v$ASSET_VER)")
         } catch (e: Exception) {
             log("syncAssetsOnly: ${e.message}")
@@ -619,7 +623,8 @@ class OmpServerService : Service() {
     }
 
     /** 覆盖式同步 APK 内置的官方 Pawn include，返回写入的文件数。 */
-    private fun syncOfficialIncludes(dir: File): Int = try {        overwriteDir("server/pawncc/include", File(dir, "pawncc/include"))
+    private fun syncOfficialIncludes(dir: File): Int = try {
+        overwriteDir("server/pawncc/include", File(dir, "pawncc/include"))
     } catch (e: Exception) {
         log("syncOfficialIncludes: ${e.message}")
         0
@@ -634,7 +639,9 @@ class OmpServerService : Service() {
         for (e in entries) {
             val child = "$path/$e"
             val out = File(target, e)
-            if (am.list(child) != null) {
+            // 注意：AssetManager.list() 对文件路径返回空数组而不是 null，
+            // 必须用 isNotEmpty() 判断目录，否则文件会被当成目录递归而全部跳过。
+            if (am.list(child)?.isNotEmpty() == true) {
                 written += overwriteDir(child, out)
                 continue
             }

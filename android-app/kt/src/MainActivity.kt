@@ -2923,18 +2923,14 @@ class MainActivity : Activity() {
      * 只同步 include，不碰运行中已加载的组件与库。
      */
     private fun syncAssetsIfOutdated() {
-        Thread {
-            try {
-                val verFile = File(filesDir, "server/.asset_ver")
-                val cur = try { verFile.readText().trim() } catch (e: Exception) { "" }
-                if (cur != OmpServerService.ASSET_VER) {
-                    startService(
-                        Intent(this, OmpServerService::class.java)
-                            .setAction(OmpServerService.ACTION_SYNC_ASSETS)
-                    )
-                }
-            } catch (e: Exception) {}
-        }.start()
+        // 不依赖 .asset_ver：每次打开 App 都覆盖一次官方 include（37 个小文件，开销可忽略）。
+        // 这样即使版本号曾被提前写入、或上次复制中途失败，也能自愈。
+        try {
+            startService(
+                Intent(this, OmpServerService::class.java)
+                    .setAction(OmpServerService.ACTION_SYNC_ASSETS)
+            )
+        } catch (e: Exception) {}
     }
 
     override fun onBackPressed() {
