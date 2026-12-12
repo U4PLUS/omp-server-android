@@ -58,6 +58,20 @@ else
   log "源码已存在，跳过 clone"
 fi
 
+# ---- 1.5) 打本地补丁（幂等；上游固定 commit，补丁可直接 apply） ----
+for p in "$SRC"/patches/*.patch; do
+  [ -f "$p" ] || continue
+  if git -C "$REPO" apply --check "$p" 2>/dev/null; then
+    log "apply $(basename "$p")"
+    git -C "$REPO" apply "$p"
+  elif git -C "$REPO" apply --reverse --check "$p" 2>/dev/null; then
+    log "补丁已存在: $(basename "$p")"
+  else
+    echo "错误: 补丁无法应用（源码已变？）: $p" >&2
+    exit 1
+  fi
+done
+
 # ---- 2) 版本宏对齐当前内核（仅影响组件自报版本，加载只查主版本号） ----
 CML="$REPO/openmp-component/component/CMakeLists.txt"
 if grep -q "OMP_VERSION_MINOR=5" "$CML"; then

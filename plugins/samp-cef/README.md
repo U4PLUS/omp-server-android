@@ -20,7 +20,7 @@ export OPEN_MP_ROOT=$PWD/open.mp
 bash plugins/samp-cef/build-android.sh
 ```
 
-脚本会做的三处适配：
+脚本会做的四处适配：
 
 1. 克隆后重写 `openmp-component/component/copy_cxxbridge_header.cmake`：
    cargo 1.9x + cxx-build 1.0.x 把 cxxbridge 头文件放在
@@ -28,7 +28,12 @@ bash plugins/samp-cef/build-android.sh
    上游的 `cef-openmp-*` glob 匹配不到。脚本依次尝试新布局、旧布局、
    `<CARGO_TARGET_DIR>/cxxbridge/...`，最后 GLOB_RECURSE 兜底。
 2. `OMP_VERSION_MINOR/PATCH` 从 1.5.8 改为 1.6.7，与当前内核一致。
-3. `CARGO_TARGET_DIR` 固定在 `plugins/samp-cef/cargo-target`，方便 CI 缓存。
+3. 应用 `patches/*.patch`（当前只有一个）：
+   `bind-retry.patch` 把 `server-core/src/server.rs` 的端口绑定改成
+   200ms 起步、上限 1s、共 8 次（约 5.4 秒）的退避重试，
+   解决 App 快速重启时旧进程仍占用 7779/UDP 导致组件加载失败的问题。
+   每次重试都会打 `warn` 日志，成功后有 `after N attempt(s)` 提示。
+4. `CARGO_TARGET_DIR` 固定在 `plugins/samp-cef/cargo-target`，方便 CI 缓存。
 
 `--setup-only` 参数只编 Rust 并打印 cxxbridge 头文件落点，用于排查构建失败。
 
@@ -75,10 +80,10 @@ Pawn 侧（`cef_selftest.pwn`，pawncc 3.10.11 编译，无错误）：
 
 ## 已知问题
 
-- **快速重启会导致绑定失败**：`server_restart` 几秒内重启时旧进程仍占着
-  7779/UDP，组件只在 `onLoad` 绑定一次、不重试，日志会出现
+- **快速重启绑定失败（已修，待实测）**：早期版本组件只在 `onLoad` 绑定一次，
+  `server_restart` 几秒内重启时旧进程仍占着 7779/UDP，日志出现
   `[CEF] failed to bind CEF server on 0.0.0.0:7779: Address already in use (os error 98)`。
-  实测停止后等待 ~45s 再启动即可恢复。修改内核前需要先解决（退避重试）。
+  现由 `patches/bind-retry.patch` 加约 5.4 秒退避重试。
 - 服务端日志中的 `[Error] Invalid index parameter (bad entry point)`
   与 CEF 无关：移除 `cef.so` 后同样出现（疑似 mapandreas 旧插件）。
 - 客户端只能跑 Windows：真机端到端（浏览器创建/渲染）无法在 Android 上验证，

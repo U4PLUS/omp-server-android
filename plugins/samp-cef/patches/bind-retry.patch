@@ -1,0 +1,53 @@
+diff --git a/server-core/src/server.rs b/server-core/src/server.rs
+index 6177272..c0c59e6 100644
+--- a/server-core/src/server.rs
++++ b/server-core/src/server.rs
+@@ -29,6 +29,38 @@ impl Packet {
+     }
+ }
+ 
++/// 绑定 CEF 端口，遇到端口占用时短暂重试。
++///
++/// Android 上重启服务器时，上一个进程可能尚未完全退出而仍占用 UDP 端口；
++/// 上游只绑定一次，失败后组件加载报错、所有 cef_* native 随之消失。
++/// 这里按 200ms 起步退避、上限 1s，总等待约 5.4 秒。
++fn bind_with_retry(addr: SocketAddr) -> Result<Socket, String> {
++    const ATTEMPTS: u32 = 8;
++    let mut delay = Duration::from_millis(200);
++    let mut last = String::new();
++    for attempt in 1..=ATTEMPTS {
++        match Socket::new_server(addr, CertStrategy::SelfSigned) {
++            Ok(socket) => {
++                if attempt > 1 {
++                    tracing::warn!("[CEF] bound CEF server on {addr} after {attempt} attempt(s)");
++                }
++                return Ok(socket);
++            }
++            Err(error) => {
++                last = error.to_string();
++                if attempt < ATTEMPTS {
++                    tracing::warn!(
++                        "[CEF] bind attempt {attempt}/{ATTEMPTS} on {addr} failed: {last}; retrying in {delay:?}"
++                    );
++                    std::thread::sleep(delay);
++                    delay = (delay * 2).min(Duration::from_secs(1));
++                }
++            }
++        }
++    }
++    Err(format!("failed to bind CEF server on {addr}: {last}"))
++}
++
+ pub struct Server {
+     event_tx: Sender<ServerEvent>,
+     event_rx: Receiver<ServerEvent>,
+@@ -40,8 +72,7 @@ pub struct Server {
+ 
+ impl Server {
+     pub fn new(addr: SocketAddr) -> Result<Arc<Mutex<Server>>, String> {
+-        let mut socket = Socket::new_server(addr, CertStrategy::SelfSigned)
+-            .map_err(|error| format!("failed to bind CEF server on {addr}: {error}"))?;
++        let mut socket = bind_with_retry(addr)?;
+ 
+         let (sender, receiver) = crossbeam_channel::unbounded();
+         let (event_tx, event_rx) = crossbeam_channel::unbounded();
