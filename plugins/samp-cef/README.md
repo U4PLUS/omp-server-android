@@ -80,10 +80,19 @@ Pawn 侧（`cef_selftest.pwn`，pawncc 3.10.11 编译，无错误）：
 
 ## 已知问题
 
-- **快速重启绑定失败（已修，待实测）**：早期版本组件只在 `onLoad` 绑定一次，
+- **绑定重试（已实测）**：早期版本组件只在 `onLoad` 绑定一次，
   `server_restart` 几秒内重启时旧进程仍占着 7779/UDP，日志出现
   `[CEF] failed to bind CEF server on 0.0.0.0:7779: Address already in use (os error 98)`。
-  现由 `patches/bind-retry.patch` 加约 5.4 秒退避重试。
+  现由 `patches/bind-retry.patch` 加约 5.4 秒退避重试，实测（用本地 UDP 占位复现）：
+
+  ```
+  WARN [CEF] bind attempt 1/8 on 0.0.0.0:7779 failed: Address already in use (os error 98); retrying in 200ms
+  WARN [CEF] bind attempt 2/8 on 0.0.0.0:7779 failed: Address already in use (os error 98); retrying in 400ms
+  WARN [CEF] bound CEF server on 0.0.0.0:7779 after 3 attempt(s)
+  ```
+
+  注意：Android 后台调度可能把进程冻结，退避的实际间隔会被拉长
+  （实测出现过 9~15 秒的间隔），但端口释放后仍能成功绑定。
 - 服务端日志中的 `[Error] Invalid index parameter (bad entry point)`
   与 CEF 无关：移除 `cef.so` 后同样出现（疑似 mapandreas 旧插件）。
 - 客户端只能跑 Windows：真机端到端（浏览器创建/渲染）无法在 Android 上验证，
