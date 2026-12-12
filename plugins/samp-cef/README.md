@@ -1,0 +1,86 @@
+# samp-cef（open.mp 组件，arm64）
+
+上游：<https://github.com/zottce/samp-cef>（GPL-3.0），固定 commit
+`f14fe4fa7f0d036edf445ba02b4bddd4cccac377`（2026-07-14）。
+
+只移植**服务端**：上游的客户端 `cef.asi` 是 Windows x86 的 GTA:SA 注入模块，
+Android 玩家端无对应实现，因此本组件只能让 PC 玩家使用 CEF 界面。
+
+## 构建
+
+CI：`.github/workflows/plugin-samp-cef.yml`（workflow_dispatch，产物
+`samp-cef-arm64`：`cef.so` + `cef.inc`）。
+
+脚本 `build-android.sh` 用 NDK + Rust `aarch64-linux-android` 交叉编译：
+
+```sh
+export ANDROID_NDK_HOME=/path/to/ndk
+export OMP_TOOLCHAIN_FILE=$PWD/build/toolchain-arm64.cmake
+export OPEN_MP_ROOT=$PWD/open.mp
+bash plugins/samp-cef/build-android.sh
+```
+
+脚本会做的三处适配：
+
+1. 克隆后重写 `openmp-component/component/copy_cxxbridge_header.cmake`：
+   cargo 1.9x + cxx-build 1.0.x 把 cxxbridge 头文件放在
+   `build/cef-openmp/<hash>/out/cxxbridge/...`（多一层 hash 目录），
+   上游的 `cef-openmp-*` glob 匹配不到。脚本依次尝试新布局、旧布局、
+   `<CARGO_TARGET_DIR>/cxxbridge/...`，最后 GLOB_RECURSE 兜底。
+2. `OMP_VERSION_MINOR/PATCH` 从 1.5.8 改为 1.6.7，与当前内核一致。
+3. `CARGO_TARGET_DIR` 固定在 `plugins/samp-cef/cargo-target`，方便 CI 缓存。
+
+`--setup-only` 参数只编 Rust 并打印 cxxbridge 头文件落点，用于排查构建失败。
+
+## 安装
+
+- `cef.so` → `components/`（原生 open.mp 组件，不需要写进 config）
+- `cef.inc` → `pawncc/include/`
+
+配置项（首次加载时写入默认值）：
+
+```json
+{ "cef": { "port_offset": 2 } }
+```
+
+监听地址取 `network.bind`（空则 `0.0.0.0`），端口为
+`network.port + cef.port_offset`（默认 7777 + 2 = **7779/UDP**，QUIC）。
+公网联机时这个 UDP 端口也要转发。
+
+## 实测（本机 App 服务器，open.mp 1.6.7 / arm64）
+
+构建：CI run `48919872102` 成功，`cef.so` 8,522,280 B（未 strip），
+ELF `e_machine=0xB7`（aarch64），NEEDED 仅 `libc++_shared.so`、
+`libc.so`、`libdl.so`、`libm.so`。
+
+运行：
+
+```
+Loading component cef.so
+	Successfully loaded component CEF (1.6.7.0) with UID cef5a17cefc0ffee
+Loaded 26 component(s) from .../components
+INFO cef_openmp: server logging initialized level=info
+[CEF] Bound CEF server on 0.0.0.0:7779
+```
+
+Pawn 侧（`cef_selftest.pwn`，pawncc 3.10.11 编译，无错误）：
+
+```
+[selftest] OnGameModeInit start
+[selftest] cef_subscribe -> 1
+[selftest] cef_player_has_plugin(0) -> 0
+[selftest] OnGameModeInit done
+[selftest] timer tick, server alive with cef loaded
+```
+
+## 已知问题
+
+- **快速重启会导致绑定失败**：`server_restart` 几秒内重启时旧进程仍占着
+  7779/UDP，组件只在 `onLoad` 绑定一次、不重试，日志会出现
+  `[CEF] failed to bind CEF server on 0.0.0.0:7779: Address already in use (os error 98)`。
+  实测停止后等待 ~45s 再启动即可恢复。修改内核前需要先解决（退避重试）。
+- 服务端日志中的 `[Error] Invalid index parameter (bad entry point)`
+  与 CEF 无关：移除 `cef.so` 后同样出现（疑似 mapandreas 旧插件）。
+- 客户端只能跑 Windows：真机端到端（浏览器创建/渲染）无法在 Android 上验证，
+  只能验证到"组件加载 + 端口绑定 + native 可调用"。
+- 许可证 GPL-3.0：只能以独立 `.so` 聚合分发，且需随包提供对应源码。
