@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# =============================================================================
+# 构建 samp-cef open.mp 组件（arm64-v8a）——GitHub Actions 里跑
+#
+# 上游：https://github.com/zottce/samp-cef（GPL-3.0）
+#   上游只编 i686 的服务器插件/组件，没有 arm64 目标；这里用 NDK + Rust
+#   aarch64-linux-android 交叉编译，产出可直接放进 components/ 的 cef.so。
+#
+# 只用服务端：客户端 cef.asi（Windows x86）不在本脚本范围内。
+#
+# 依赖：
+#   $OPEN_MP_ROOT          open.mp 源码（含 SDK 子模块与 lib/pawn）
+#   $OMP_TOOLCHAIN_FILE    NDK 工具链（build/toolchain-arm64.cmake）
+#   $ANDROID_NDK_HOME      NDK 根目录
+#   rustup target aarch64-linux-android + cargo
+#
+# 产物：
+#   plugins/samp-cef/cef.so    组件（open.mp components/）
+#   plugins/samp-cef/cef.inc   Pawn 头文件
+# =============================================================================
+set -euo pipefail
+
+SRC="$(cd "$(dirname "$0")" && pwd)"
+REF="${SAMPCEF_REF:-f14fe4fa7f0d036edf445ba02b4bddd4cccac377}"
+REPO="$SRC/src"
+BUILD="$SRC/build-android"
+JOBS="${SAMPCEF_JOBS:-4}"
+API=26
+
+log() { echo "==> [samp-cef] $*"; }
+
+[ -n "${OMP_TOOLCHAIN_FILE:-}" ] && [ -f "$OMP_TOOLCHAIN_FILE" ] \
+  || { echo "错误: OMP_TOOLCHAIN_FILE 未设置" >&2; exit 1; }
+OPEN_MP_ROOT="${OPEN_MP_ROOT:-$(cd "$SRC/../../open.mp" && pwd)}"
+[ -f "$OPEN_MP_ROOT/SDK/CMakeLists.txt" ] \
+  || { echo "错误: OPEN_MP_ROOT 不是 open.mp 源码（$OPEN_MP_ROOT）" >&2; exit 1; }
+
+NDK_BIN="${ANDROID_NDK_HOME:?ANDROID_NDK_HOME 未设置}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+CC_TARGET="$NDK_BIN/aarch64-linux-android${API}-clang"
+CXX_TARGET="$NDK_BIN/aarch64-linux-android${API}-clang++"
+STRIP="$NDK_BIN/llvm-strip"
+[ -x "$CC_TARGET" ] || { echo "错误: 找不到 $CC_TARGET" >&2; exit 1; }
+
+MIRRORS=("https://gh-proxy.org/" "")
+
+# ---- 1) 拉源码（固定 commit，避免协议漂移） ----
+if [ ! -d "$REPO/.git" ]; then
+  log "clone samp-cef $REF"
+  rm -rf "$REPO"
+  ok=0
+  for m in "${MIRRORS[@]}"; do
+    if git clone --filter=blob:none --no-checkout "${m}https://github.com/zottce/samp-cef.git" "$REPO" 2>/dev/null; then
+      git -C "$REPO" checkout -q "$REF" && ok=1 && break
+    fi
+  done
+  [ "$ok" = 1 ] || { echo "错误: samp-cef 克隆失败" >&2; exit 1; }
+else
+  log "源码已存在，跳过 clone"
+fi
+
+# ---- 2) 版本宏对齐当前内核（仅影响组件自报版本，加载只查主版本号） ----
+CML="$REPO/openmp-component/component/CMakeLists.txt"
+if grep -q "OMP_VERSION_MINOR=5" "$CML"; then
+  log "patch OMP_VERSION 1.5.8 -> 1.6.7"
+  sed -i 's/OMP_VERSION_MINOR=5/OMP_VERSION_MINOR=6/; s/OMP_VERSION_PATCH=8/OMP_VERSION_PATCH=7/' "$CML"
+fi
+
+# ---- 3) Rust 交叉编译环境（cc/ring/cxx-build 都读这些变量） ----
+export CC_aarch64_linux_android="$CC_TARGET"
+export CXX_aarch64_linux_android="$CXX_TARGET"
+export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+export RANLIB_aarch64_linux_android="$NDK_BIN/llvm-ranlib"
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_TARGET"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$SRC/cargo-target}"
+
+rustup target add aarch64-linux-android >/dev/null 2>&1 || true
+command -v cargo >/dev/null || { echo "错误: 缺少 cargo" >&2; exit 1; }
+
+# ---- 4) CMake 配置 + 构建（gRPC 扩展关闭） ----
+log "cmake configure"
+rm -rf "$BUILD"
+cmake -S "$REPO/openmp-component/component" -B "$BUILD" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$OMP_TOOLCHAIN_FILE" \
+  -DANDROID_ABI=arm64-v8a \
+  -DANDROID_PLATFORM="android-${API}" \
+  -DANDROID_STL=c++_shared \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DOPEN_MP_ROOT="$OPEN_MP_ROOT" \
+  -DSAMP_CEF_RUST_TARGET=aarch64-linux-android \
+  -DSAMP_CEF_ENABLE_GRPC_EXT=OFF
+
+log "cmake build (jobs=$JOBS)"
+cmake --build "$BUILD" --target cef --parallel "$JOBS"
+
+SO="$BUILD/cef.so"
+[ -f "$SO" ] || { echo "错误: 未找到 cef.so" >&2; exit 1; }
+[ -x "$STRIP" ] && "$STRIP" --strip-unneeded "$SO" || true
+cp "$SO" "$SRC/cef.so"
+cp "$REPO/server/cef.inc" "$SRC/cef.inc"
+
+log "完成: $(ls -l "$SRC/cef.so" | awk '{print $5}') B"

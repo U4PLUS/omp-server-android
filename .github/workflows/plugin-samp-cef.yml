@@ -1,0 +1,69 @@
+name: plugin-samp-cef
+
+# 只构建 samp-cef 的 open.mp 组件（arm64），用于可行性验证；
+# 正式出包仍走 build.yml。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NDK_VERSION: 27.2.12479018
+  OMP_TOOLCHAIN_FILE: ${{ github.workspace }}/build/toolchain-arm64.cmake
+  OPEN_MP_ROOT: ${{ github.workspace }}/open.mp
+
+jobs:
+  build:
+    name: 构建 cef.so (arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Android NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;${{ env.NDK_VERSION }}'
+
+      - name: 安装 Rust + android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: 定位 NDK + 构建工具
+        run: |
+          NDK_PATH="$(ls -d "$ANDROID_SDK_ROOT"/ndk/* | head -n1)"
+          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build cmake
+          cmake --version | head -1
+          rustc --version
+
+      - name: 缓存 cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            plugins/samp-cef/cargo-target
+          key: sampcef-${{ runner.os }}-${{ hashFiles('plugins/samp-cef/build-android.sh') }}
+          restore-keys: sampcef-${{ runner.os }}-
+
+      - name: 构建 cef.so
+        run: |
+          bash plugins/samp-cef/build-android.sh
+
+      - name: 校验产物
+        run: |
+          NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$NDK_BIN/llvm-readelf" -h plugins/samp-cef/cef.so | grep -E "Machine|Type"
+          "$NDK_BIN/llvm-readelf" -d plugins/samp-cef/cef.so | grep NEEDED || true
+          ls -l plugins/samp-cef/cef.so plugins/samp-cef/cef.inc
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: samp-cef-arm64
+          path: |
+            plugins/samp-cef/cef.so
+            plugins/samp-cef/cef.inc
+          retention-days: 7

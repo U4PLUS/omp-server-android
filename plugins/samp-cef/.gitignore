@@ -1,0 +1,6 @@
+# 上游源码克隆（固定 commit，CI 每次按需拉取）
+src/
+# Rust 交叉编译缓存
+cargo-target/
+# CMake 构建目录（仓库根 .gitignore 已覆盖 build-android/）
+build-android/
