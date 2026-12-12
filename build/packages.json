@@ -77,6 +77,25 @@
       ]
     },
     {
+      "id": "samp-cef",
+      "name": "samp-cef 网页界面",
+      "name_en": "samp-cef browser UI",
+      "version": "2026.07.14",
+      "kind": "component",
+      "binary": "cef.so",
+      "includes": [
+        "cef.inc"
+      ],
+      "description": "用 Chromium (CEF 150) 在游戏里显示网页界面：对象纹理贴网页、鼠标键盘转发、3D 音频与 DevTools。端口为 network.port + cef.port_offset（默认 7779/UDP，需一并转发）。注意：上游客户端 cef.asi 仅支持 Windows，Android 玩家端无法显示，仅 PC 玩家可用；GPL-3.0，以独立 .so 聚合分发，源码见上游仓库与本项目 plugins/samp-cef。",
+      "description_en": "Shows web pages in game with Chromium (CEF 150): browser textures on objects, mouse and keyboard forwarding, 3D audio and DevTools. Listens on network.port + cef.port_offset (default 7779/UDP, forward it too). Note: the upstream client cef.asi is Windows-only, so Android players cannot render it; PC players only. GPL-3.0, aggregated as a separate .so; source at the upstream repo and plugins/samp-cef.",
+      "author": "ZOTTCE",
+      "license": "GPL-3.0",
+      "homepage": "https://github.com/zottce/samp-cef",
+      "requires": [
+        "libc++_shared.so"
+      ]
+    },
+    {
       "id": "filemanager",
       "name": "FileManager 文件管理",
       "name_en": "FileManager file I/O",
