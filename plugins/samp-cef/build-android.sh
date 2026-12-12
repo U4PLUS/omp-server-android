@@ -65,24 +65,27 @@ if grep -q "OMP_VERSION_MINOR=5" "$CML"; then
   sed -i 's/OMP_VERSION_MINOR=5/OMP_VERSION_MINOR=6/; s/OMP_VERSION_PATCH=8/OMP_VERSION_PATCH=7/' "$CML"
 fi
 
-# ---- 2.5) 修补 cxxbridge 头文件查找：cxx-build 1.0.19x 的实际输出路径
-# 与上游脚本写死的 build/cef-openmp-*/out/cxxbridge/include/cef-openmp/src/lib.rs.h
-# 不再一致，改为递归查找任意 lib.rs.h，仍找不到时列出候选方便排错。 ----
+# ---- 2.5) 修补 cxxbridge 头文件查找 ----
+# 实测（cargo 1.9x + cxx-build 1.0.194）落点是
+#   <target>/<triple>/release/build/cef-openmp/<hash>/out/cxxbridge/include/cef-openmp/src/lib.rs.h
+# 即多了一层 <hash> 目录；上游脚本写死 build/cef-openmp-*/out/... 因而找不到。
 CXXCM="$REPO/openmp-component/component/copy_cxxbridge_header.cmake"
 if ! grep -q OMP_ANDROID_CXXBRIDGE "$CXXCM"; then
-  log "patch copy_cxxbridge_header.cmake（递归查找 lib.rs.h）"
+  log "patch copy_cxxbridge_header.cmake（兼容 cef-openmp/<hash>/out 布局）"
   cat > "$CXXCM" <<'EOF'
-# OMP_ANDROID_CXXBRIDGE: cxx-build 的头文件路径随版本变化，这里递归查找。
-file(GLOB_RECURSE CXXBRIDGE_HEADERS
-	"${RUST_LIB_DIR}/build/*/out/cxxbridge/include/*/src/lib.rs.h"
+# OMP_ANDROID_CXXBRIDGE: 兼容新旧两种 cargo 构建脚本输出布局。
+file(GLOB CXXBRIDGE_HEADERS
+	"${RUST_LIB_DIR}/build/cef-openmp/*/out/cxxbridge/include/cef-openmp/src/lib.rs.h"
+	"${RUST_LIB_DIR}/build/cef-openmp-*/out/cxxbridge/include/cef-openmp/src/lib.rs.h"
+	"${RUST_LIB_DIR}/../cxxbridge/cef-openmp/src/lib.rs.h"
 )
 list(LENGTH CXXBRIDGE_HEADERS CXXBRIDGE_HEADER_COUNT)
 if(CXXBRIDGE_HEADER_COUNT EQUAL 0)
-	file(GLOB_RECURSE CXXBRIDGE_HEADERS "${RUST_LIB_DIR}/build/*/out/**/lib.rs.h")
+	file(GLOB_RECURSE CXXBRIDGE_HEADERS "${RUST_LIB_DIR}/build/cef-openmp/*/out/cxxbridge/include/*/src/*.h")
 endif()
 list(LENGTH CXXBRIDGE_HEADERS CXXBRIDGE_HEADER_COUNT)
 if(CXXBRIDGE_HEADER_COUNT EQUAL 0)
-	file(GLOB_RECURSE OMP_ALL_HEADERS "${RUST_LIB_DIR}/build/*/out/*.h" "${RUST_LIB_DIR}/build/*/out/**/*.h")
+	file(GLOB_RECURSE OMP_ALL_HEADERS "${RUST_LIB_DIR}/build/**/*.h")
 	message(FATAL_ERROR "Could not find generated cxxbridge header under ${RUST_LIB_DIR}/build; candidates: ${OMP_ALL_HEADERS}")
 endif()
 list(SORT CXXBRIDGE_HEADERS)
