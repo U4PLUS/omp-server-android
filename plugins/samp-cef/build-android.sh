@@ -103,6 +103,23 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$SRC/cargo-target}"
 rustup target add aarch64-linux-android >/dev/null 2>&1 || true
 command -v cargo >/dev/null || { echo "错误: 缺少 cargo" >&2; exit 1; }
 
+# ---- 3.5) 诊断模式：只编 Rust，打印 cxxbridge 头文件实际落点 ----
+if [ "${1:-}" = "--setup-only" ]; then
+  log "diagnose: cargo build"
+  ( cd "$REPO" && cargo build --release \
+      --manifest-path "$REPO/openmp-component/Cargo.toml" \
+      --target aarch64-linux-android ) || true
+  log "target dirs"
+  ls "$CARGO_TARGET_DIR/aarch64-linux-android/release" 2>/dev/null | head
+  log "build script out dirs"
+  ls "$CARGO_TARGET_DIR/aarch64-linux-android/release/build" 2>/dev/null | head -20
+  log "headers under target"
+  find "$CARGO_TARGET_DIR" -name '*.h' 2>/dev/null | head -20
+  log "cxxbridge dirs"
+  find "$CARGO_TARGET_DIR" -type d -name 'cxxbridge*' 2>/dev/null | head -20
+  exit 0
+fi
+
 # ---- 4) CMake 配置 + 构建（gRPC 扩展关闭） ----
 log "cmake configure"
 rm -rf "$BUILD"

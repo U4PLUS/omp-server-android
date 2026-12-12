@@ -49,6 +49,10 @@ jobs:
           key: sampcef-${{ runner.os }}-${{ hashFiles('plugins/samp-cef/build-android.sh') }}
           restore-keys: sampcef-${{ runner.os }}-
 
+      - name: 诊断 cxxbridge 头文件落点
+        run: |
+          bash plugins/samp-cef/build-android.sh --setup-only
+
       - name: 构建 cef.so
         run: |
           bash plugins/samp-cef/build-android.sh
