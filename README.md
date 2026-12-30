@@ -1,3 +1,8 @@
+<p align="center">
+  <a href="README.md"><img src="https://img.shields.io/badge/%E4%B8%AD%E6%96%87-%E5%BD%93%E5%89%8D%E8%AF%AD%E8%A8%80-6750A4?style=for-the-badge" alt="中文"></a>
+  <a href="README.en.md"><img src="https://img.shields.io/badge/English-Switch%20language-ECE6F0?style=for-the-badge" alt="English"></a>
+</p>
+
 # open.mp Server (Android) — 完整移植工程
 
 在**安卓手机**上运行 **open.mp 1.5.8** 服务器的完整开源工程：open.mp 内核源码、
