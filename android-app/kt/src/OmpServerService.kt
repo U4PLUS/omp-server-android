@@ -22,6 +22,8 @@ import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
 import java.nio.file.Files
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -31,6 +33,8 @@ import java.util.concurrent.TimeUnit
 class OmpServerService : Service() {
     @Volatile private var hbRun = false
     @Volatile private var manualStop = false
+    @Volatile private var announceRun = false
+    private var announceThread: Thread? = null
     private var hbThread: Thread? = null
     companion object {
         const val CHANNEL_ID = "omp_channel"
@@ -164,6 +168,7 @@ class OmpServerService : Service() {
             AppState.phase = "starting"
             writeState("1")
             log("Server running. Port=${AppState.port} Gamemode=${AppState.gamemode}")
+            startListAnnounce(dir)
             hbRun = true
             hbThread = Thread {
                 var i = 0
@@ -179,6 +184,7 @@ class OmpServerService : Service() {
             }.apply { isDaemon = true; start() }
             readStream(serverProc!!.inputStream)
             val rc = serverProc!!.waitFor()
+            stopListAnnounce()
             hbRun = false
             AppState.running = false
             AppState.phase = "stopped"
@@ -374,6 +380,7 @@ class OmpServerService : Service() {
 
     private fun stopServer() {
         manualStop = true
+        stopListAnnounce()
         // FTP 独立于服务器：停止服务器时保留 FTP（只要设置页开关开着）
         AppState.running = false
         serverProc?.let { proc ->            proc.destroy()
@@ -382,6 +389,81 @@ class OmpServerService : Service() {
         }
         serverProc = null
         writeState("0")
+    }
+
+    // ---------- open.mp 公共服务器列表公告 ----------
+    // open.mp 原生 announce 请求会把“发出公告请求的来源 IP + 端口”回查；经过 FRP/NAT 时
+    // 来源 IP 不是公网映射 IP，会出现 406 socket read timed out。
+    // 官方 Web API 的 POST /servers/ 可以直接提交 公网 IP:端口，由列表服务器主动回查该地址，
+    // 因此配置了 network.public_addr 时由 App 定时提交，而不是依赖原生 announce 的来源 IP。
+    private fun startListAnnounce(dir: File) {
+        stopListAnnounce()
+        try {
+            val cfgFile = File(dir, "config.json")
+            if (!cfgFile.exists()) return
+            val j = JSONObject(cfgFile.readText())
+            if (!j.optBoolean("announce", false)) return
+            val net = j.optJSONObject("network")
+            val publicAddr = net?.optString("public_addr", "")?.trim().orEmpty()
+            if (publicAddr.isEmpty()) return
+            val port = net?.optInt("port", AppState.port)?.takeIf { it > 0 } ?: AppState.port
+            val address = if (publicAddr.contains(':') && !publicAddr.startsWith("[")) "[$publicAddr]:$port" else "$publicAddr:$port"
+            announceRun = true
+            announceThread = Thread {
+                var lastResult = ""
+                var first = true
+                try {
+                    while (announceRun && serverProc?.isAlive == true) {
+                        if (first) { first = false; Thread.sleep(5000) } else Thread.sleep(60000)
+                        if (!announceRun || serverProc?.isAlive != true) break
+                        try {
+                            val res = postOpenMpServer(address)
+                            if (res != lastResult) {
+                                log("[ListAnnounce] $address -> $res")
+                                lastResult = res
+                            }
+                        } catch (e: Exception) {
+                            val r = "error: ${e.message}"
+                            if (r != lastResult) {
+                                log("[ListAnnounce] $address -> $r")
+                                lastResult = r
+                            }
+                        }
+                    }
+                } catch (e: InterruptedException) {}
+            }.apply { isDaemon = true; start() }
+            log("[ListAnnounce] enabled: $address (API POST every 60s)")
+        } catch (e: Exception) {
+            log("[ListAnnounce] init failed: ${e.message}")
+        }
+    }
+
+    private fun stopListAnnounce() {
+        announceRun = false
+        announceThread?.interrupt()
+        announceThread = null
+    }
+
+    private fun postOpenMpServer(address: String): String {
+        val conn = (URL("https://api.open.mp/servers/").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15000
+            readTimeout = 20000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "omp-server-android")
+        }
+        try {
+            val body = JSONObject().put("ip", address).toString().toByteArray(Charsets.UTF_8)
+            conn.outputStream.use { it.write(body) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = try { stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: "" } catch (e: Exception) { "" }
+            return if (code in 200..299) "HTTP $code active=${text.contains("\"active\":true")}" else "HTTP $code ${text.replace('\n', ' ').take(180)}"
+        } finally {
+            conn.disconnect()
+        }
     }
 
     private fun readStream(input: InputStream) {
