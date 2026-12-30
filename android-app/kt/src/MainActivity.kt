@@ -486,10 +486,18 @@ class MainActivity : Activity() {
         }
         val sls = LogScrollView(this)
         sls.addView(serverLogView)
-        sls.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        val logBar = LogScrollbar(this, sls)
+        sls.onScrollCallback = { logBar.invalidate() }
         sls.onFollowChanged = { follow -> serverLogView?.let { userScrolled[it] = !follow } }
+        val logWrap = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        logWrap.addView(sls, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // 滑块作为不随 ScrollView 滚动的独立覆盖层，固定在日志卡右侧
+        logWrap.addView(logBar, FrameLayout.LayoutParams(dp(32), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
         serverLogScroll = sls
-        logCard.addView(sls)
+        logCard.addView(logWrap)
         page.addView(logCard)
         return page
     }
@@ -790,98 +798,40 @@ class MainActivity : Activity() {
     }
 
     /**
-     * 日志滚动容器：右侧自带可拖动的快速滚动滑块。
-     * 自动跟随只由真实触摸/拖动滑块控制，setText 重排不会再把"自动滚到底"误判为用户上滑，
-     * 从而避免日志刷新时跳到最顶部。
+     * 日志滚动容器：只负责内容滚动与自动跟随。
+     * 自动跟随只由真实触摸控制，setText 重排不会再把"自动滚到底"误判为用户上滑，
+     * 从而避免日志刷新时跳到最顶部。右侧快速滑块由独立的覆盖层 LogScrollbar 绘制/处理。
      */
     private inner class LogScrollView(ctx: Context) : ScrollView(ctx) {
         var onFollowChanged: ((Boolean) -> Unit)? = null
-        private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = dimC()
-            alpha = 150
-        }
-        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = dimC()
-            alpha = 32
-        }
-        private var thumbDragging = false
-        private var thumbGrabOffset = 0
+        var onScrollCallback: (() -> Unit)? = null
         private var touchActive = false
         private var pendingBottom = false
-        private var programmaticScroll = false
 
         init {
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
         }
 
-        private fun maxScroll(): Int {
+        fun maxScroll(): Int {
             val child = getChildAt(0) ?: return 0
             return maxOf(0, child.height - (height - paddingTop - paddingBottom))
         }
 
-        private fun isNearBottom(): Boolean = maxScroll() - scrollY <= dp(40)
+        fun isNearBottom(): Boolean = maxScroll() - scrollY <= dp(40)
 
-        private fun notifyFollow() {
+        fun notifyFollow() {
             onFollowChanged?.invoke(isNearBottom())
         }
 
-        private fun trackTopPx(): Int = dp(10)
-        private fun trackBottomPx(): Int = height - dp(10)
-
-        private fun thumbHeight(): Int {
-            val track = trackBottomPx() - trackTopPx()
-            val child = getChildAt(0) ?: return 0
-            if (track <= 0 || child.height <= 0) return 0
-            val h = (track.toFloat() * height / child.height).toInt()
-            return h.coerceIn(dp(28), track)
-        }
-
-        private fun thumbTop(): Int {
-            val range = maxScroll()
-            if (range <= 0) return trackTopPx()
-            val avail = (trackBottomPx() - trackTopPx() - thumbHeight()).coerceAtLeast(1)
-            return trackTopPx() + (avail.toFloat() * scrollY / range).toInt()
-        }
-
-        private fun updateScrollFromThumb(y: Float) {
-            val track = trackBottomPx() - trackTopPx()
-            val avail = (track - thumbHeight()).coerceAtLeast(1)
-            val rel = (y - trackTopPx() - thumbGrabOffset) / avail.toFloat()
-            val ratio = rel.coerceIn(0f, 1f)
-            programmaticScroll = true
-            scrollTo(0, (maxScroll() * ratio).toInt())
-            programmaticScroll = false
-            invalidate()
+        fun scrollToRatio(ratio: Float) {
+            scrollTo(0, (maxScroll() * ratio.coerceIn(0f, 1f)).toInt())
+            onScrollCallback?.invoke()
         }
 
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-            val range = maxScroll()
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    if (range > 0 && ev.x >= width - dp(32)) {
-                        thumbDragging = true
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                        val th = thumbHeight()
-                        val tt = thumbTop()
-                        thumbGrabOffset = if (ev.y >= tt && ev.y <= tt + th) (ev.y - tt).toInt() else th / 2
-                        updateScrollFromThumb(ev.y)
-                        notifyFollow()
-                        return true
-                    }
-                    touchActive = true
-                }
-                MotionEvent.ACTION_MOVE -> if (thumbDragging) {
-                    updateScrollFromThumb(ev.y)
-                    notifyFollow()
-                    return true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (thumbDragging) {
-                    thumbDragging = false
-                    notifyFollow()
-                    invalidate()
-                    return true
-                }
+                MotionEvent.ACTION_DOWN -> touchActive = true
             }
             val handled = super.dispatchTouchEvent(ev)
             if (touchActive) {
@@ -894,18 +844,21 @@ class MainActivity : Activity() {
             return handled
         }
 
+        override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+            super.onScrollChanged(l, t, oldl, oldt)
+            onScrollCallback?.invoke()
+        }
+
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             super.onLayout(changed, l, t, r, b)
             if (pendingBottom) scrollToBottomInternal()
-            invalidate()
+            onScrollCallback?.invoke()
         }
 
         private fun scrollToBottomInternal() {
             pendingBottom = false
-            programmaticScroll = true
             scrollTo(0, maxScroll())
-            programmaticScroll = false
-            invalidate()
+            onScrollCallback?.invoke()
         }
 
         /** 立即/布局完成后滚动到底部，供自动跟随使用。 */
@@ -914,25 +867,99 @@ class MainActivity : Activity() {
             post { if (pendingBottom) scrollToBottomInternal() }
             invalidate()
         }
+    }
 
-        override fun dispatchDraw(canvas: Canvas) {
-            super.dispatchDraw(canvas)
-            val range = maxScroll()
-            if (range <= 0) return
-            val trackW = dp(4)
-            val right = width - dp(5)
+    /**
+     * 日志右侧快速滚动滑块：独立 View 覆盖在 ScrollView 右侧，不随日志内容滚动。
+     * 拖动/点击轨道按比例快速定位，拖动期间暂停自动跟随，拖回底部自动恢复。
+     */
+    private inner class LogScrollbar(ctx: Context, private val sc: LogScrollView) : View(ctx) {
+        private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = dimC()
+            alpha = 190
+        }
+        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = dimC()
+            alpha = 38
+        }
+        private var dragging = false
+        private var grabOffset = 0f
+
+        init {
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+
+        private fun trackTopPx(): Float = dp(10).toFloat()
+        private fun trackBottomPx(): Float = (height - dp(10)).toFloat()
+
+        private fun thumbHeightPx(): Float {
+            val track = trackBottomPx() - trackTopPx()
+            val child = sc.getChildAt(0) ?: return 0f
+            if (track <= 0f || child.height <= 0 || sc.height <= 0) return 0f
+            val h = track * sc.height / child.height
+            return h.coerceIn(dp(28).toFloat(), track)
+        }
+
+        private fun thumbTopPx(): Float {
+            val range = sc.maxScroll()
+            if (range <= 0) return trackTopPx()
+            val avail = (trackBottomPx() - trackTopPx() - thumbHeightPx()).coerceAtLeast(1f)
+            return trackTopPx() + avail * (sc.scrollY.toFloat() / range)
+        }
+
+        private fun moveThumbTo(y: Float) {
+            val trackH = trackBottomPx() - trackTopPx()
+            val avail = (trackH - thumbHeightPx()).coerceAtLeast(1f)
+            val ratio = ((y - grabOffset - trackTopPx()) / avail).coerceIn(0f, 1f)
+            sc.scrollToRatio(ratio)
+            sc.notifyFollow()
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (sc.maxScroll() <= 0) return
+            val trackW = dp(4).toFloat()
+            val right = width - dp(5).toFloat()
             val left = right - trackW
-            val top = trackTopPx().toFloat()
-            val bottom = trackBottomPx().toFloat()
+            val top = trackTopPx()
+            val bottom = trackBottomPx()
             if (bottom <= top) return
             val radius = trackW / 2f
-            canvas.drawRoundRect(RectF(left.toFloat(), top, right.toFloat(), bottom), radius, radius, trackPaint)
-            val th = thumbHeight().toFloat()
-            val ttop = thumbTop().toFloat()
+            canvas.drawRoundRect(RectF(left, top, right, bottom), radius, radius, trackPaint)
+            val th = thumbHeightPx()
+            if (th <= 0f) return
+            val ttop = thumbTopPx()
             val thumbLeft = left - dp(1)
             val thumbRight = right + dp(1)
             val tr = (thumbRight - thumbLeft) / 2f
-            canvas.drawRoundRect(RectF(thumbLeft.toFloat(), ttop, thumbRight.toFloat(), ttop + th), tr, tr, thumbPaint)
+            canvas.drawRoundRect(RectF(thumbLeft, ttop, thumbRight, ttop + th), tr, tr, thumbPaint)
+        }
+
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            if (sc.maxScroll() <= 0) return false
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val th = thumbHeightPx()
+                    val tt = thumbTopPx()
+                    dragging = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    grabOffset = if (ev.y >= tt && ev.y <= tt + th) ev.y - tt else th / 2f
+                    moveThumbTo(ev.y)
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> if (dragging) {
+                    moveThumbTo(ev.y)
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
+                    dragging = false
+                    sc.notifyFollow()
+                    invalidate()
+                    return true
+                }
+            }
+            return dragging
         }
     }
 
