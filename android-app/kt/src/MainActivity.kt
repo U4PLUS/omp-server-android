@@ -7,7 +7,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.net.Uri
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.PorterDuff
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
@@ -25,6 +28,7 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.text.Editable
 import android.text.TextWatcher
@@ -146,7 +150,7 @@ class MainActivity : Activity() {
     private var fileListBox: LinearLayout? = null
     private var serverLogView: TextView? = null
     private var serverLogFile: File? = null
-    private var serverLogScroll: ScrollView? = null
+    private var serverLogScroll: LogScrollView? = null
     private var mcpAddrText: TextView? = null
     private var mcpKeyText: TextView? = null
     private var mcpPortInput: EditText? = null
@@ -346,7 +350,11 @@ class MainActivity : Activity() {
             built
         }
         for (j in pages.indices) pages[j]?.visibility = if (j == i) View.VISIBLE else View.GONE
-        if (i == 0) { pullServerLog(); scrollBottom(serverLogScroll) }
+        if (i == 0) {
+            serverLogView?.let { userScrolled[it] = false }
+            pullServerLog()
+            scrollBottom(serverLogScroll)
+        }
         if (i == 2) listFiles()
         for ((j, item) in navItems.withIndex()) {
             val on = j == i
@@ -473,13 +481,13 @@ class MainActivity : Activity() {
             typeface = Typeface.MONOSPACE
             setTextIsSelectable(true)
             gravity = Gravity.TOP or Gravity.START
-            setPadding(dp(16), dp(8), dp(16), dp(12))
+            setPadding(dp(16), dp(8), dp(28), dp(12))
             text = ""
         }
-        val sls = ScrollView(this)
+        val sls = LogScrollView(this)
         sls.addView(serverLogView)
         sls.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        attachAutoFollow(sls, serverLogView!!)
+        sls.onFollowChanged = { follow -> serverLogView?.let { userScrolled[it] = !follow } }
         serverLogScroll = sls
         logCard.addView(sls)
         page.addView(logCard)
@@ -773,22 +781,159 @@ class MainActivity : Activity() {
         null
     }
 
-    private fun attachAutoFollow(sc: ScrollView, tv: TextView) {
-        // 只有真实手势让视口离开底部时，才标记"用户上滑固定"；程序自动滚到底会清除该标记
-        try {
-            sc.setOnScrollChangeListener { _, _, scrollY, _, _ ->
-                val child = sc.getChildAt(0)
-                val atBottom = child.height <= sc.height || child.height - scrollY - sc.height < 240
-                userScrolled[tv] = !atBottom
-            }
-        } catch (e: Exception) {}
-    }
-
     private fun scrollBottom(sc: ScrollView?) {
         if (sc == null) return
         try {
-            sc.post { sc.post { sc.fullScroll(ScrollView.FOCUS_DOWN) } }
+            if (sc is LogScrollView) sc.followBottom()
+            else sc.post { sc.post { sc.fullScroll(ScrollView.FOCUS_DOWN) } }
         } catch (e: Exception) {}
+    }
+
+    /**
+     * 日志滚动容器：右侧自带可拖动的快速滚动滑块。
+     * 自动跟随只由真实触摸/拖动滑块控制，setText 重排不会再把"自动滚到底"误判为用户上滑，
+     * 从而避免日志刷新时跳到最顶部。
+     */
+    private inner class LogScrollView(ctx: Context) : ScrollView(ctx) {
+        var onFollowChanged: ((Boolean) -> Unit)? = null
+        private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = dimC()
+            alpha = 150
+        }
+        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = dimC()
+            alpha = 32
+        }
+        private var thumbDragging = false
+        private var thumbGrabOffset = 0
+        private var touchActive = false
+        private var pendingBottom = false
+        private var programmaticScroll = false
+
+        init {
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+        }
+
+        private fun maxScroll(): Int {
+            val child = getChildAt(0) ?: return 0
+            return maxOf(0, child.height - (height - paddingTop - paddingBottom))
+        }
+
+        private fun isNearBottom(): Boolean = maxScroll() - scrollY <= dp(40)
+
+        private fun notifyFollow() {
+            onFollowChanged?.invoke(isNearBottom())
+        }
+
+        private fun trackTopPx(): Int = dp(10)
+        private fun trackBottomPx(): Int = height - dp(10)
+
+        private fun thumbHeight(): Int {
+            val track = trackBottomPx() - trackTopPx()
+            val child = getChildAt(0) ?: return 0
+            if (track <= 0 || child.height <= 0) return 0
+            val h = (track.toFloat() * height / child.height).toInt()
+            return h.coerceIn(dp(28), track)
+        }
+
+        private fun thumbTop(): Int {
+            val range = maxScroll()
+            if (range <= 0) return trackTopPx()
+            val avail = (trackBottomPx() - trackTopPx() - thumbHeight()).coerceAtLeast(1)
+            return trackTopPx() + (avail.toFloat() * scrollY / range).toInt()
+        }
+
+        private fun updateScrollFromThumb(y: Float) {
+            val track = trackBottomPx() - trackTopPx()
+            val avail = (track - thumbHeight()).coerceAtLeast(1)
+            val rel = (y - trackTopPx() - thumbGrabOffset) / avail.toFloat()
+            val ratio = rel.coerceIn(0f, 1f)
+            programmaticScroll = true
+            scrollTo(0, (maxScroll() * ratio).toInt())
+            programmaticScroll = false
+            invalidate()
+        }
+
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            val range = maxScroll()
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (range > 0 && ev.x >= width - dp(32)) {
+                        thumbDragging = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        val th = thumbHeight()
+                        val tt = thumbTop()
+                        thumbGrabOffset = if (ev.y >= tt && ev.y <= tt + th) (ev.y - tt).toInt() else th / 2
+                        updateScrollFromThumb(ev.y)
+                        notifyFollow()
+                        return true
+                    }
+                    touchActive = true
+                }
+                MotionEvent.ACTION_MOVE -> if (thumbDragging) {
+                    updateScrollFromThumb(ev.y)
+                    notifyFollow()
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (thumbDragging) {
+                    thumbDragging = false
+                    notifyFollow()
+                    invalidate()
+                    return true
+                }
+            }
+            val handled = super.dispatchTouchEvent(ev)
+            if (touchActive) {
+                if (ev.actionMasked == MotionEvent.ACTION_MOVE) notifyFollow()
+                if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    touchActive = false
+                    notifyFollow()
+                }
+            }
+            return handled
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            super.onLayout(changed, l, t, r, b)
+            if (pendingBottom) scrollToBottomInternal()
+            invalidate()
+        }
+
+        private fun scrollToBottomInternal() {
+            pendingBottom = false
+            programmaticScroll = true
+            scrollTo(0, maxScroll())
+            programmaticScroll = false
+            invalidate()
+        }
+
+        /** 立即/布局完成后滚动到底部，供自动跟随使用。 */
+        fun followBottom() {
+            pendingBottom = true
+            post { if (pendingBottom) scrollToBottomInternal() }
+            invalidate()
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            super.dispatchDraw(canvas)
+            val range = maxScroll()
+            if (range <= 0) return
+            val trackW = dp(4)
+            val right = width - dp(5)
+            val left = right - trackW
+            val top = trackTopPx().toFloat()
+            val bottom = trackBottomPx().toFloat()
+            if (bottom <= top) return
+            val radius = trackW / 2f
+            canvas.drawRoundRect(RectF(left.toFloat(), top, right.toFloat(), bottom), radius, radius, trackPaint)
+            val th = thumbHeight().toFloat()
+            val ttop = thumbTop().toFloat()
+            val thumbLeft = left - dp(1)
+            val thumbRight = right + dp(1)
+            val tr = (thumbRight - thumbLeft) / 2f
+            canvas.drawRoundRect(RectF(thumbLeft.toFloat(), ttop, thumbRight.toFloat(), ttop + th), tr, tr, thumbPaint)
+        }
     }
 
     private fun pullInto(v: TextView?, f: File?) {
@@ -804,6 +949,7 @@ class MainActivity : Activity() {
             lastLogPath[vv] = path
             lastLog.remove(vv)
             lastLogStamp[vv] = -1L
+            userScrolled[vv] = false
             if (vv.text.isNotEmpty()) vv.text = ""
         }
         // 用户真手上滑离开底部 → 固定住不刷新；从未滚动或已在底部 → 每次刷新并自动滚到底（显示最新）
@@ -831,7 +977,7 @@ class MainActivity : Activity() {
             if (lastLog[vv] == text) return
             lastLog[vv] = text
             vv.text = text
-            scrollBottom(vv.parent as? ScrollView)
+            scrollBottom(vv.parent as? LogScrollView)
         } catch (t: Throwable) { vv.text = "log read: $t" }
     }
 

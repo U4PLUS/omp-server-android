@@ -926,6 +926,61 @@ class OmpServerService : Service() {
             val base = "$libs:$plugins:${applicationInfo.nativeLibraryDir}"
             pb.environment()["LD_LIBRARY_PATH"] = if (old.isNullOrEmpty()) base else "$base:$old"
         } catch (e: Exception) { log("set LD_LIBRARY_PATH failed: ${e.message}") }
+        applyCaCertEnv(pb, serverDir)
+    }
+
+    /**
+     * Android 没有 OpenSSL 默认查找的 /etc/ssl/certs 或 ca-certificates.crt，
+     * 静态链接 OpenSSL 的 omp-server 因此校验 HTTPS 证书失败（SSL server verification failed）。
+     * 这里把系统 CA 目录通过 SSL_CERT_DIR 暴露给 OpenSSL，并合并成 PEM bundle 供 SSL_CERT_FILE 使用。
+     */
+    private fun applyCaCertEnv(pb: ProcessBuilder, serverDir: File) {
+        try {
+            val caDirs = listOf(
+                File("/system/etc/security/cacerts"),
+                File("/apex/com.android.conscrypt/cacerts")
+            ).filter { it.isDirectory }
+            if (caDirs.isNotEmpty()) {
+                pb.environment()["SSL_CERT_DIR"] = caDirs.joinToString(":") { it.absolutePath }
+            }
+            val bundle = ensureCaBundle(serverDir, caDirs)
+            if (bundle != null) pb.environment()["SSL_CERT_FILE"] = bundle.absolutePath
+        } catch (e: Exception) { log("set SSL CA env failed: ${e.message}") }
+    }
+
+    private fun ensureCaBundle(serverDir: File, caDirs: List<File>): File? {
+        if (caDirs.isEmpty()) return null
+        return try {
+            val outDir = File(serverDir, "certs").apply { mkdirs() }
+            val out = File(outDir, "ca-bundle.pem")
+            val fresh = out.isFile && out.length() > 0 &&
+                (System.currentTimeMillis() - out.lastModified() < 7L * 24 * 3600 * 1000)
+            if (fresh) return out
+            val seen = HashSet<String>()
+            val sb = StringBuilder()
+            for (d in caDirs) {
+                val files = d.listFiles()?.sortedBy { it.name } ?: continue
+                for (f in files) {
+                    if (!f.isFile || !seen.add(f.name)) continue
+                    val text = try { f.readText(Charsets.UTF_8) } catch (e: Exception) { continue }
+                    if (!text.contains("BEGIN CERTIFICATE")) continue
+                    sb.append(text.trim())
+                    sb.append('\n')
+                }
+            }
+            if (sb.isEmpty()) return null
+            val tmp = File(outDir, "ca-bundle.pem.tmp")
+            tmp.writeText(sb.toString(), Charsets.UTF_8)
+            if (!tmp.renameTo(out)) {
+                out.writeText(sb.toString(), Charsets.UTF_8)
+                tmp.delete()
+            }
+            log("SSL CA bundle ready: ${out.absolutePath} (${out.length()} bytes)")
+            out
+        } catch (e: Exception) {
+            log("build SSL CA bundle failed: ${e.message}")
+            null
+        }
     }
 
     private fun localIp(): String {
