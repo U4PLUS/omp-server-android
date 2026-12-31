@@ -13,7 +13,8 @@
 | 仓库 | 内容 |
 |------|------|
 | **U4PLUS/omp-server-android**（本仓库） | Android APP 源码、核心 server 构建/打包脚本、CI（Pre-Release / 正式 Release） |
-| [U4PLUS/open.mp](https://github.com/U4PLUS/open.mp)（`android` 分支） | 真正的上游 open.mp fork，仅包含 Android 适配与中文 UTF-8 昵称补丁；本仓库以 **git submodule** 引用 |
+| [U4PLUS/open.mp](https://github.com/U4PLUS/open.mp)（`android` 分支） | 真正的上游 open.mp fork，包含 Android 适配与中文 UTF-8 昵称补丁；本仓库以 **git submodule** 引用 |
+| [U4PLUS/compiler](https://github.com/U4PLUS/compiler)（`android` 分支） | open.mp 的 Pawn 编译器 fork，提供 Android/bionic 适配；作为 `open.mp/lib/pawn` 子模块引用 |
 | [U4PLUS/omp-server-android-addons](https://github.com/U4PLUS/omp-server-android-addons) | 第三方插件/组件源码、Pawn 库、构建工作流与资源市场 `packages` Release（`catalog.json` + 资源包） |
 
 ## 特性
@@ -81,6 +82,29 @@ export KOTLINC_HOME=/path/to/kotlinc
 
 **第三方插件/组件/Pawn 库**的源码与资源包 Release 位于附加组件仓库：
 [U4PLUS/omp-server-android-addons → packages](https://github.com/U4PLUS/omp-server-android-addons/releases/tag/packages)。
+
+## 工作流与发布规范
+
+### 本仓库（主仓库）
+| 工作流 | 触发 | 目标 |
+|--------|------|------|
+| `build.yml` | push 到 `main` / `dev`（忽略纯文档改动）、PR | 从源码构建核心 native（内核 + 22 组件 + pawncc）→ 打包 APK → 更新 Pre-Release（`pre-release` / `pre-release-dev`）；仅修改 App 时复用现有核心包 |
+| `release.yml` | 手动 `workflow_dispatch`（输入日历版本 tag） | 全量构建核心并发布**正式 Release**，资产只含 `omp-server-android.apk`、核心包、`version.json` |
+
+- 日常提交默认只更新 **Pre-Release**；不主动创建正式 Release，除非明确要求。
+- 主仓库只构建 open.mp 内核、官方组件、pawncc、frpc；不构建也不发布第三方插件。
+- `open.mp/` 是子模块，更新内核/Android 适配时先在 `U4PLUS/open.mp` 的 `android` 分支提交，再更新本仓库子模块指针。
+
+### 附加组件仓库（addons）
+| 工作流 | 触发 | 目标 |
+|--------|------|------|
+| `plugin-release.yml` | 手动选择单个插件/组件、可选发布 | 构建单个资源并更新资源市场 `packages` Release 中对应条目 |
+| `packages.yml` | 手动 | 从现有 `packages` 资产还原 bundle → 按 `build/packages.json` 重新打包/校验 → 更新 `packages` Release |
+| `plugin-mysql.yml` / `plugin-colandreas.yml` | 手动 | 单插件快速构建、readelf 校验与 Pawn 冒烟测试（不发布） |
+
+- `packages` Release 始终为 `prerelease=true`、`make_latest=false`，包含 `catalog.json` 与统一目录结构的资源 zip。
+- APP 资源市场固定从 `U4PLUS/omp-server-android-addons` 的 `packages` Release 拉取索引和资源包；修改插件/资源只动 addons 仓库。
+- 新增或更新资源时，先改 `build/packages.json` / 对应插件源码，再用 `plugin-release.yml`（单包）或 `packages.yml`（全量重打包）发布并校验。
 
 ## 许可
 

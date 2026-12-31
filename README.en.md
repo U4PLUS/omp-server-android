@@ -13,6 +13,7 @@ An open-source project for running an **open.mp 1.6.7** server on an **Android p
 |------------|----------|
 | **U4PLUS/omp-server-android** (this repo) | Android app source, core server build/packaging scripts, CI (Pre-Release / official Release) |
 | [U4PLUS/open.mp](https://github.com/U4PLUS/open.mp) (`android` branch) | A true fork of upstream open.mp with Android build support and UTF-8 nickname support; referenced here as a **git submodule** |
+| [U4PLUS/compiler](https://github.com/U4PLUS/compiler) (`android` branch) | Pawn compiler fork with Android/bionic adaptations; referenced as the `open.mp/lib/pawn` submodule |
 | [U4PLUS/omp-server-android-addons](https://github.com/U4PLUS/omp-server-android-addons) | Third-party plugin/component source, Pawn libraries, build workflows, and the `packages` Release (`catalog.json` + resource zips) used by the in-app resources page |
 
 ## Features
@@ -79,6 +80,29 @@ Releases in **this repository** (Pre-Release and official) include:
 
 Third-party plugin/component/Pawn library sources and resource packages are published in the add-ons repository:
 [U4PLUS/omp-server-android-addons → packages](https://github.com/U4PLUS/omp-server-android-addons/releases/tag/packages).
+
+## Workflow and Release Conventions
+
+### This repository (main)
+| Workflow | Trigger | Target |
+|----------|---------|--------|
+| `build.yml` | push to `main` / `dev` (doc-only changes ignored), pull requests | Build core native from source (core + 22 components + pawncc) → package APK → update the Pre-Release (`pre-release` / `pre-release-dev`); app-only changes reuse the existing core bundle |
+| `release.yml` | manual `workflow_dispatch` (calendar version tag) | Full core build and publish an **official Release** containing only `omp-server-android.apk`, the core bundle, and `version.json` |
+
+- Pushes update the **Pre-Release** only; official Releases are created manually when explicitly requested.
+- This repository builds open.mp core, official components, pawncc and frpc only; third-party plugins are never built or published here.
+- `open.mp/` is a submodule. Update the core/Android adaptation in `U4PLUS/open.mp` (`android` branch) first, then bump the submodule pointer here.
+
+### Add-ons repository (addons)
+| Workflow | Trigger | Target |
+|----------|---------|--------|
+| `plugin-release.yml` | manual: choose one plugin/component, optional publish | Build one resource and update its entry in the rolling `packages` Release |
+| `packages.yml` | manual | Download current `packages` assets → restore bundle layout → repackage/verify against `build/packages.json` → update the `packages` Release |
+| `plugin-mysql.yml` / `plugin-colandreas.yml` | manual | Fast single-plugin build, readelf validation and Pawn smoke test (no publish) |
+
+- The `packages` Release is always `prerelease=true` and `make_latest=false`, and contains `catalog.json` plus resource zips in the server directory layout.
+- The in-app resources page always reads the index and packages from `U4PLUS/omp-server-android-addons`'s `packages` Release; plugin/resource changes belong in the addons repository.
+- To add or update a resource, edit `build/packages.json` / plugin source, then publish and verify with `plugin-release.yml` (single package) or `packages.yml` (full repackage).
 
 ## License
 
