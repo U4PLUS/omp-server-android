@@ -12,7 +12,7 @@ import java.util.concurrent.Executors
 import java.util.zip.ZipInputStream
 
 /**
- * 资源市场数据层：从 GitHub Release 的 `packages` tag 拉取 catalog.json，
+ * 资源市场数据层：从附加组件仓库 GitHub Release 的 `packages` tag 拉取 catalog.json，
  * 下载统一格式的 zip（服务器目录结构：components/、plugins/、pawncc/include/），
  * 校验 sha256 后按目录结构落地到 server/。
  *
@@ -20,7 +20,7 @@ import java.util.zip.ZipInputStream
  */
 object Resources {
 
-    const val REPO = "U4PLUS/omp-server-android"
+    const val REPO = "U4PLUS/omp-server-android-addons"
     const val TAG = "packages"
 
     // 加速镜像（按实测速度排序），最后再试直连。

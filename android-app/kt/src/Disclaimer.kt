@@ -5,21 +5,22 @@ package com.openmp.app
  * 修改内容时把 VERSION 加一，已同意的用户会再次看到弹窗。
  */
 object Disclaimer {
-    const val VERSION = 2
+    const val VERSION = 3
 
     fun text(lang: String): String = if (lang == "zh") ZH else EN
 
     private val ZH = """
-OMP Server 免责声明（版本 2）
+OMP Server 免责声明（版本 3）
 
 一、非官方声明
 本项目（OMP Server，以下简称“本项目”）由个人开发者独立开发，与 Rockstar Games、Take-Two Interactive、open.mp 官方及其关联方不存在任何隶属、授权、合作或认可关系。本项目不是官方产品，也未获得上述任何一方的背书。
 
 二、开源与上游
 本项目完全开源，源代码公开于：
-https://github.com/U4PLUS/omp-server-android
-服务器内核基于 open.mp（MPL-2.0）：
-https://github.com/openmultiplayer/open.mp
+主仓库（APP 源码）：https://github.com/U4PLUS/omp-server-android
+附加组件仓库（插件/组件/资源包 Release）：https://github.com/U4PLUS/omp-server-android-addons
+服务器内核基于 open.mp（MPL-2.0），Android 适配 fork：https://github.com/U4PLUS/open.mp
+上游仓库：https://github.com/openmultiplayer/open.mp
 你可以自由查阅、审计、修改与再分发本项目代码，但须遵守相应开源许可证。
 
 三、无游戏资源
@@ -44,20 +45,21 @@ https://github.com/openmultiplayer/open.mp
 九、同意
 继续使用即表示你已阅读、理解并同意本声明全部内容。如不同意，请选择“退出”并停止使用本项目。
 
-声明版本：2
+声明版本：3
 """.trimIndent()
 
     private val EN = """
-OMP Server Disclaimer (Version 2)
+OMP Server Disclaimer (Version 3)
 
 1. Unofficial project
 This project ("OMP Server") is developed independently by an individual and is not affiliated with, authorized, endorsed or sponsored by Rockstar Games, Take-Two Interactive, the open.mp team, or any of their affiliates. It is not an official product.
 
 2. Open source and upstream
 This project is fully open source:
-https://github.com/U4PLUS/omp-server-android
-The server core is based on open.mp (MPL-2.0):
-https://github.com/openmultiplayer/open.mp
+Main repository (Android app source): https://github.com/U4PLUS/omp-server-android
+Add-ons repository (plugin/component source and packages Release): https://github.com/U4PLUS/omp-server-android-addons
+The server core is based on open.mp (MPL-2.0), Android fork: https://github.com/U4PLUS/open.mp
+Upstream: https://github.com/openmultiplayer/open.mp
 You may inspect, audit, modify and redistribute the code under the applicable open-source licenses.
 
 3. No game assets
@@ -82,6 +84,6 @@ Third-party resources may include or require game-derived data (such as map coll
 9. Consent
 By continuing to use this project you confirm that you have read, understood and agreed to this disclaimer in full. If you do not agree, choose "Exit" and stop using the project.
 
-Disclaimer version: 2
+Disclaimer version: 3
 """.trimIndent()
 }

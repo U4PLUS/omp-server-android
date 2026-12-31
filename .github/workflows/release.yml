@@ -32,6 +32,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: 安装 JDK 17
         uses: actions/setup-java@v4
@@ -83,8 +85,7 @@ jobs:
 
       - name: 从源码构建 native → components-bundle
         run: |
-          chmod +x build/build-native.sh build/fetch-plugin-deps.sh
-          ./build/fetch-plugin-deps.sh
+          chmod +x build/build-native.sh
           ./build/build-native.sh
 
       - name: 保存 Conan 缓存

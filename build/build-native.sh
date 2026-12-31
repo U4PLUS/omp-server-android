@@ -9,7 +9,6 @@
 #   components-bundle/pawn-tools/libpawnc.so     Pawn 编译器运行时库
 #   components-bundle/libcxx/libc++_shared.so    从 NDK 拷贝
 #   components-bundle/frpc-bin/frpc              FRP 客户端（若 tools/frpc 已备好，可选）
-#   components-bundle/cpprest/libcpprest.so.2.10 cpprest（若已备好，可选）
 #
 # 依赖环境：
 #   ANDROID_NDK_HOME  指向官方 Android NDK (r25+)   —— 必需
@@ -28,7 +27,6 @@ OMP_SRC="$ROOT/open.mp"
 BUNDLE="$ROOT/components-bundle"
 BUILD_DIR="$ROOT/build/native"
 TOOLCHAIN="$ROOT/build/toolchain-arm64.cmake"
-PLUGINS_DIR="$ROOT/plugins"
 
 SKIP_EXISTING=0
 for arg in "$@"; do
@@ -64,9 +62,9 @@ rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR" "$BUNDLE/server/components" "$BUNDLE/pawn-tools" "$BUNDLE/libcxx"
 
 # =============================================================================
-# [1/4] 内核 + 组件（conan 依赖在 configure 阶段自动 install --build=missing）
+# [1/3] 内核 + 组件（conan 依赖在 configure 阶段自动 install --build=missing）
 # =============================================================================
-log "[1/4] 配置 open.mp 内核 + 组件 (CMake + Conan + NDK)"
+log "[1/3] 配置 open.mp 内核 + 组件 (CMake + Conan + NDK)"
 # TARGET_BUILD_ARCH 传空：根 CMakeLists 的 Linux 分支会把该 cache 默认成 x86，
 # 导致 -m32 与 -march=x86 混进 aarch64 编译命令（clang 直接报错）。
 # 空值 → root 不加 -m32、SDK 不加 -march；conan-omp.cmake 会按 ANDROID_ABI
@@ -85,10 +83,10 @@ cmake -S "$OMP_SRC" -B "$BUILD_DIR/omp" -G Ninja \
   -DBUILD_TEST_COMPONENTS=OFF \
   -DBUILD_FIXES_COMPONENT=OFF
 
-log "[1/4] 编译内核 (Server → omp-server)"
+log "[1/3] 编译内核 (Server → omp-server)"
 cmake --build "$BUILD_DIR/omp" --target Server -j "$(nproc 2>/dev/null || echo 4)"
 
-log "[1/4] 编译全部组件"
+log "[1/3] 编译全部组件"
 # 组件目标名 = 目录名（如 Pawn, Vehicles, ...），逐个构建；产出 <name>.so
 COMPONENTS=(CAPI Pawn Vehicles Classes Checkpoints GangZones Menus Objects Pickups
             TextDraws TextLabels Timers Variables Actors Console CustomModels
@@ -97,7 +95,7 @@ for comp in "${COMPONENTS[@]}"; do
   cmake --build "$BUILD_DIR/omp" --target "$comp" -j "$(nproc 2>/dev/null || echo 4)"
 done
 
-log "[1/4] 汇总内核与组件到 bundle"
+log "[1/3] 汇总内核与组件到 bundle"
 # open.mp 的 Server/CMakeLists.txt 把输出统一重定向到 Output/<Config>/Server/
 # （内核 omp-server 直接放那，组件 .so 放其 components/ 子目录，PREFIX=""）。
 cp "$BUILD_DIR/omp/Output/Release/Server/omp-server" "$BUNDLE/server/omp-server"
@@ -113,9 +111,9 @@ echo "components: $(ls "$BUNDLE/server/components" | wc -l) 个 .so"
 echo "components.manifest: $(wc -l < "$BUNDLE/server/components.manifest") 行"
 
 # =============================================================================
-# [2/4] Pawn 编译器 pawncc（独立 CMake 子项目，arm64，设备上运行）
+# [2/3] Pawn 编译器 pawncc（独立 CMake 子项目，arm64，设备上运行）
 # =============================================================================
-log "[2/4] 配置 Pawn 编译器 (pawncc)"
+log "[2/3] 配置 Pawn 编译器 (pawncc)"
 PAWN_CC_SRC="$OMP_SRC/lib/pawn/source/compiler"
 cmake -S "$PAWN_CC_SRC" -B "$BUILD_DIR/pawncc" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
@@ -123,7 +121,7 @@ cmake -S "$PAWN_CC_SRC" -B "$BUILD_DIR/pawncc" -G Ninja \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   -DANDROID_ABI=arm64-v8a
 
-log "[2/4] 编译 pawncc + libpawnc"
+log "[2/3] 编译 pawncc + libpawnc"
 cmake --build "$BUILD_DIR/pawncc" --target pawncc -j "$(nproc 2>/dev/null || echo 4)"
 
 cp "$BUILD_DIR/pawncc/pawncc" "$BUNDLE/pawn-tools/pawncc"
@@ -132,80 +130,9 @@ cp "$BUILD_DIR/pawncc/pawncc" "$BUNDLE/pawn-tools/pawncc"
 find "$BUILD_DIR/pawncc" -name 'libpawnc.so*' -exec cp {} "$BUNDLE/pawn-tools/" \; 2>/dev/null || true
 
 # =============================================================================
-# [3/4] 第三方插件：每个插件单独打包到 plugins/<name>/
-#   轻依赖插件（filemanager/mapandreas/sscanf）CI 源码构建；
-#   重依赖插件（sampvoice/streamer/pawn-requests）依赖缺失时自动跳过并警告。
+# [3/3] 运行时库与可选预编译件（全部汇总到 libs/）
 # =============================================================================
-log "[3/4] 构建第三方插件（各自独立打包）"
-export OMP_TOOLCHAIN_FILE="$TOOLCHAIN"
-export OMP_SDK="$OMP_SRC"
-
-# pawn-requests 依赖预构建（复用现有脚本，产出 OMP_PLUGIN_DEPS/OMP_PLUGIN_OPENSSL）
-if [ -f "$ROOT/build/build-pawnreq-deps.sh" ] && [ -d "$PLUGINS_DIR/pawn-requests" ]; then
-  log "  预构建 pawn-requests 依赖 (cpprestsdk/boost/openssl/zlib)"
-  DEP_LOG="$BUILD_DIR/pawnreq-deps.log"
-  if bash "$ROOT/build/build-pawnreq-deps.sh" 2>&1 | tee "$DEP_LOG"; then
-    _pdeps="$(sed -n 's/^OMP_PLUGIN_DEPS=//p' "$DEP_LOG" | tail -1)"
-    _popenssl="$(sed -n 's/^OMP_PLUGIN_OPENSSL=//p' "$DEP_LOG" | tail -1)"
-    [ -n "$_pdeps" ] && export OMP_PLUGIN_DEPS="$_pdeps"
-    [ -n "$_popenssl" ] && export OMP_PLUGIN_OPENSSL="$_popenssl"
-    echo "  OMP_PLUGIN_DEPS=$OMP_PLUGIN_DEPS"
-    echo "  OMP_PLUGIN_OPENSSL=$OMP_PLUGIN_OPENSSL"
-  else
-    echo "  警告: pawn-requests 依赖构建失败，跳过该插件（不影响其余产物）" >&2
-    tail -40 "$DEP_LOG" >&2 || true
-  fi
-fi
-
-# 核心 bundle 的 components 目录（仅内置组件）
-CORE_COMPONENTS="$BUNDLE/server/components"
-mkdir -p "$CORE_COMPONENTS"
-
-# 插件单独打包目录
-PLUGINS_BUNDLE="$BUNDLE/plugins"
-mkdir -p "$PLUGINS_BUNDLE"
-
-for pdir in "$PLUGINS_DIR"/*/; do
-  pname="$(basename "$pdir")"
-  script="$pdir/build-android.sh"
-  [ -f "$script" ] || { echo "  跳过 $pname（无 build-android.sh）"; continue; }
-  log "  构建插件: $pname"
-  if ! bash "$script"; then
-    echo "  警告: 插件 $pname 构建未成功（依赖缺失或出错），已跳过，不影响其余产物" >&2
-    continue
-  fi
-  # 每个插件单独打包到 plugins/<name>/
-  pout="$PLUGINS_BUNDLE/$pname"
-  mkdir -p "$pout"
-  # 只收成品目录的产物；排除上游源码树(src/)与构建树(build-*)里的中间副本
-  find "$pdir" -maxdepth 3 -name '*.so' -newermt '-10 minutes' \
-    -not -path '*/src/*' -not -path '*/build-*/*' \
-    -exec cp {} "$pout/" \; 2>/dev/null || true
-  # 组件/插件附带的 Pawn 头文件（可能多个，部分位于上游 include/ 子目录），随资源包一起分发
-  find "$pdir" -name '*.inc' \
-    -not -path '*/src/*' -not -path '*/lib/*' -not -path '*/build-*/*' -not -path '*/.git/*' \
-    -exec cp {} "$pout/" \; 2>/dev/null || true
-  echo "    已打包: $pout/  ($(ls "$pout" 2>/dev/null | wc -l) 个文件)"
-done
-
-# 依赖库（libc++_shared.so 与 libcpprest.so.2.10）放在核心 bundle 根目录下的 libs/
-# 供 APK 打包时直接使用
-mkdir -p "$BUNDLE/libs"
-# libcpprest.so.2.10
-if [ -n "${OMP_PLUGIN_DEPS:-}" ] && [ -f "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" ]; then
-  cp "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" "$BUNDLE/libs/libcpprest.so.2.10"
-  # 插件里 requests.so 的 DT_NEEDED 可能是 libcpprest.so（本项目构建）
-  # 或 libcpprest.so.2.10（旧版/第三方构建），两个名字都提供。
-  mkdir -p "$BUNDLE/server/libs"
-  cp "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" "$BUNDLE/server/libs/libcpprest.so"
-  cp "$OMP_PLUGIN_DEPS/cpprestsdk-install/lib/libcpprest.so.2.10" "$BUNDLE/server/libs/libcpprest.so.2.10"
-  echo "  已附带 libcpprest.so(.2.10) -> libs/ + server/libs/（含 .2.10 兼容名）"
-fi
-
-# =============================================================================
-# [4/4] 运行时库与可选预编译件（全部汇总到 libs/）
-# =============================================================================
-log "[4/4] 附带运行时库到 libs/"
+log "[3/3] 附带运行时库到 libs/"
 # libc++_shared.so
 LIBCXX_SRC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
 [ -f "$LIBCXX_SRC" ] || LIBCXX_SRC="$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" \
@@ -236,7 +163,6 @@ fi
 # =============================================================================
 log "native 构建完成，bundle 结构:"
 echo "  核心包: server/ (omp-server + components/), libs/, pawn-tools/"
-echo "  插件包: plugins/<name>/ (各插件独立)"
 find "$BUNDLE" -type f | sort | sed 's/^/  /'
 echo
 echo "components-bundle 就绪: $BUNDLE"

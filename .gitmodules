@@ -1,0 +1,4 @@
+[submodule "open.mp"]
+	path = open.mp
+	url = https://github.com/U4PLUS/open.mp.git
+	branch = android

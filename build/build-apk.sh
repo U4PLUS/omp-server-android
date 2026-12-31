@@ -15,7 +15,7 @@
 # 用法：
 #   ./build/build-apk.sh                          # 仅核心组件（不含第三方插件）
 #   ./build/build-apk.sh --plugins=streamer,sscanf # 额外内置指定插件
-#   ./build/build-apk.sh --plugins=all            # 内置全部可用插件
+#   ./build/build-apk.sh --plugins=all            # 内置全部可用插件（从附加组件仓库 packages Release 下载）
 #   ./build/build-apk.sh --release-url=<url>      # bundle 缺失时从指定地址下载
 # =============================================================================
 set -euo pipefail
@@ -70,19 +70,44 @@ if [ ! -f "$BUNDLE_DIR/server/omp-server" ]; then
   rm -rf "$BUNDLE_DIR"
   unzip -q -o "$ROOT/components-bundle-core.zip" -d "$ROOT"
   # 下载插件包（仅在明确请求插件时；核心 APK 不需要插件）
+  # 资源包由附加组件仓库的 `packages` Release 提供（catalog.json 索引）。
   if [ -n "$PLUGINS_TO_INCLUDE" ] && [ ! -d "$BUNDLE_DIR/plugins" ]; then
-    if [ "$PLUGINS_TO_INCLUDE" = "all" ]; then
-      PLUGIN_DL="filemanager mapandreas sscanf sampvoice streamer requests"
-    else
-      PLUGIN_DL="$(echo "$PLUGINS_TO_INCLUDE" | tr ',' ' ')"
+    ADDONS_REPO="${ADDONS_REPO:-U4PLUS/omp-server-android-addons}"
+    ADDONS_TAG="${ADDONS_TAG:-packages}"
+    CATALOG_URL="https://github.com/$ADDONS_REPO/releases/download/$ADDONS_TAG/catalog.json"
+    echo "  下载资源目录: $CATALOG_URL"
+    if curl -fL --retry 3 -o "$ROOT/packages-catalog.json" "$CATALOG_URL"; then
+      if [ "$PLUGINS_TO_INCLUDE" = "all" ]; then
+        PLUGIN_DL="filemanager mapandreas sscanf sampvoice streamer pawn-requests mysql colandreas"
+      else
+        PLUGIN_DL="$(echo "$PLUGINS_TO_INCLUDE" | tr ',' ' ')"
+      fi
+      for plugin in $PLUGIN_DL; do
+        PID="$plugin"; [ "$PID" = "requests" ] && PID="pawn-requests"
+        PLUGIN_URL="$(python3 -c 'import json,sys
+try:
+    cat=json.load(open(sys.argv[1],encoding="utf-8"))
+    for p in cat.get("packages",[]):
+        if p.get("id")==sys.argv[2]:
+            print(p.get("url") or ""); break
+except Exception:
+    pass' "$ROOT/packages-catalog.json" "$PID")"
+        if [ -z "$PLUGIN_URL" ]; then
+          echo "    (资源目录中没有 $PID，跳过)"
+          continue
+        fi
+        echo "  下载插件包: $PLUGIN_URL"
+        TMP_PLUGIN="$(mktemp -d)"
+        if curl -fL --retry 3 -o "$ROOT/plugin-${plugin}.zip" "$PLUGIN_URL" 2>/dev/null \
+            && unzip -q -o "$ROOT/plugin-${plugin}.zip" -d "$TMP_PLUGIN"; then
+          mkdir -p "$BUNDLE_DIR/plugins/$plugin"
+          find "$TMP_PLUGIN" -maxdepth 2 -name '*.so' -type f -exec cp {} "$BUNDLE_DIR/plugins/$plugin/" \; 2>/dev/null || true
+        else
+          echo "    (插件 $plugin 下载失败，跳过)"
+        fi
+        rm -rf "$TMP_PLUGIN"
+      done
     fi
-    for plugin in $PLUGIN_DL; do
-      PLUGIN_URL="${BASE_URL}/plugin-${plugin}.zip"
-      echo "  下载插件包: $PLUGIN_URL"
-      curl -fL --retry 3 -o "$ROOT/plugin-${plugin}.zip" "$PLUGIN_URL" 2>/dev/null \
-        && unzip -q -o "$ROOT/plugin-${plugin}.zip" -d "$ROOT" \
-        || echo "    (插件 $plugin 暂无预编译包，跳过)"
-    done
   fi
 fi
 

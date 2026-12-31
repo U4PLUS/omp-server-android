@@ -30,6 +30,6 @@ android-app/frpc-bin/
 components-bundle/
 components-bundle.zip
 
-# ColAndreas 构建时克隆的上游源码与 Bullet 静态库
-plugins/colandreas/src/
-plugins/colandreas/bullet/
+# build-apk.sh 可选插件下载的临时候选
+packages-catalog.json
+plugin-*.zip
