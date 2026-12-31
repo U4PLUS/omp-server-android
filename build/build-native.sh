@@ -59,7 +59,7 @@ fi
 
 log "清理旧构建目录与 bundle"
 rm -rf "$BUILD_DIR"
-mkdir -p "$BUILD_DIR" "$BUNDLE/server/components" "$BUNDLE/pawn-tools" "$BUNDLE/libcxx"
+mkdir -p "$BUILD_DIR" "$BUNDLE/server/components" "$BUNDLE/pawn-tools" "$BUNDLE/libs" "$BUNDLE/libcxx"
 
 # =============================================================================
 # [1/3] 内核 + 组件（conan 依赖在 configure 阶段自动 install --build=missing）
